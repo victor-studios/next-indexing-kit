@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-15
+
+First release.
+
+### Added
+
+- `createIndexing({ indexable, origin })`: one switch behind page robots values, the `X-Robots-Tag` header, robots.txt, the sitemap and llms.txt.
+- Sharded sitemaps: `buildShards`, `sitemapIndexXml`, `shardXml`, and `planShards` / `parseShardId` for sites that read each shard from a database. `<lastmod>` is written only for a real date (`realLastmod`), never the build time.
+- `buildRobots`: crawling stays allowed while hidden, welcome crawlers are named, and an AI policy (`allow`, `block-training`, `block-all`).
+- `llmsTxt`: an llms.txt builder.
+- `wwwRedirectUrl`: a www-to-bare-host redirect target that cannot be steered by request headers.
+- `next-indexing-kit/testing`: `assertNoIndexableRoutes` and friends, for any test runner.
+- `next-indexing-kit/vitest`: `describeIndexingLock`, a ready-made suite that fails the run if any page is indexable before launch.
+- A runnable example app in `examples/basic`.
