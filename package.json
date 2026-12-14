@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "One switch for whether a Next.js App Router site may be indexed: sharded sitemaps with real lastmod only, llms.txt, robots.txt with AI-crawler rules, and a test helper that fails the run if any page is indexable before launch.",
   "license": "MIT",
-  "author": "Victor Studios (https://victorstudios.org)",
+  "author": "Victor Studios (https://vstd.io)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/victor-studios/next-indexing-kit.git"

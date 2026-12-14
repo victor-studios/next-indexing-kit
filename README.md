@@ -388,4 +388,4 @@ Bug reports and focused pull requests are welcome. See [CONTRIBUTING.md](CONTRIB
 
 ---
 
-Built by [Victor Studios](https://victorstudios.org). Extracted from the indexing layer of our own content sites ([Earndex](https://earndex.blog), [Studydex](https://studydex.blog) and [Energydex](https://energydex.blog)), which stay hidden behind this switch until their launch day.
+Built by [Victor Studios](https://vstd.io). Extracted from the indexing layer of our own content sites ([Earndex](https://earndex.blog), [Studydex](https://studydex.blog) and [Energydex](https://energydex.blog)), which stay hidden behind this switch until their launch day.
