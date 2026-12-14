@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm pack --dry-run
+
+  example:
+    name: Build the example app with Next.js
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx next build examples/basic
+      - name: The hidden site sends noindex and lists nothing
+        run: |
+          npx next start examples/basic -p 4731 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4731/robots.txt >/dev/null && break; sleep 1; done
+          curl -sI http://127.0.0.1:4731/ | grep -i "x-robots-tag: noindex, nofollow"
+          curl -s http://127.0.0.1:4731/blog/first-post | grep -q '<meta name="robots" content="noindex, nofollow"/>'
+          ! curl -s http://127.0.0.1:4731/robots.txt | grep -qi "^sitemap:"
+          ! curl -s http://127.0.0.1:4731/sitemap.xml | grep -q "<loc>"
+          ! curl -s http://127.0.0.1:4731/llms.txt | grep -q "](http"
+          curl -sI -H "Host: www.example.com" http://127.0.0.1:4731/blog/first-post | grep -i "location: https://example.com/blog/first-post"

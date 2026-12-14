@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildShards,
+  MAX_SHARD_SIZE,
+  pagesForSitemap,
+  parseShardId,
+  planShards,
+  shardXml,
+  sitemapIndexXml,
+  sitemapPath,
+} from "../src/index.js";
+
+const now = new Date("2026-06-15T12:00:00Z");
+const origin = "https://example.com";
+
+describe("sitemapPath", () => {
+  it("keeps normal paths and trims a trailing slash, except on the root", () => {
+    expect(sitemapPath("/")).toBe("/");
+    expect(sitemapPath("/blog")).toBe("/blog");
+    expect(sitemapPath("/blog/")).toBe("/blog");
+    expect(sitemapPath("/blog/a-post#section")).toBe("/blog/a-post");
+    expect(sitemapPath("/search?q=shoes")).toBe("/search?q=shoes");
+    expect(sitemapPath("/blog/?ref=x")).toBe("/blog?ref=x");
+  });
+
+  it("drops paginated URLs", () => {
+    for (const path of ["/blog/page/2", "/blog/page/2/", "/blog?page=3", "/blog?sort=new&page=3", "/blog?page=3&sort=new"]) {
+      expect(sitemapPath(path), path).toBeNull();
+    }
+    // Not pagination.
+    expect(sitemapPath("/blog/page/about")).toBe("/blog/page/about");
+    expect(sitemapPath("/blog?homepage=1")).toBe("/blog?homepage=1");
+    expect(sitemapPath("/blog?page=two")).toBe("/blog?page=two");
+  });
+
+  it("drops paths that are not site paths", () => {
+    for (const path of ["", "blog", "https://example.com/blog", "//evil.example/x", "/a//b", "/a b"]) {
+      expect(sitemapPath(path), path).toBeNull();
+    }
+  });
+});
+
+describe("pagesForSitemap", () => {
+  it("normalizes paths, removes duplicates and bad dates, and sets the default type", () => {
+    const pages = pagesForSitemap(
+      [
+        { path: "/a/", lastModified: "2026-03-09" },
+        { path: "/a", lastModified: "2026-05-01" },
+        { path: "/b", type: "blog", lastModified: "soon" },
+        { path: "/blog/page/2", type: "blog" },
+      ],
+      now,
+    );
+    expect(pages).toEqual([
+      { path: "/a", type: "pages", lastModified: "2026-03-09" },
+      { path: "/b", type: "blog", lastModified: undefined },
+    ]);
+  });
+
+  it("refuses a type that would not make a clean file name", () => {
+    for (const type of ["Blog", "blog posts", "blog/2", "", "-blog", "blog-", "a--b"]) {
+      expect(() => pagesForSitemap([{ path: "/a", type }]), type).toThrow(/page type/);
+    }
+  });
+});
+
+describe("buildShards", () => {
+  const pages = [
+    { path: "/blog/c", type: "blog" },
+    { path: "/blog/a", type: "blog" },
+    { path: "/", type: "pages" },
+    { path: "/blog/b", type: "blog" },
+    { path: "/about" },
+  ];
+
+  it("splits by type, sorts by path and numbers the parts", () => {
+    const shards = buildShards(pages, 2, now);
+    expect(shards.map((shard) => [shard.id, shard.pages.map((page) => page.path)])).toEqual([
+      ["blog-1", ["/blog/a", "/blog/b"]],
+      ["blog-2", ["/blog/c"]],
+      ["pages-1", ["/", "/about"]],
+    ]);
+  });
+
+  it("gives the same shards whatever order the pages arrive in", () => {
+    expect(buildShards([...pages].reverse(), 2, now).map((shard) => shard.pages.map((page) => page.path))).toEqual([
+      ["/", "/about"],
+      ["/blog/a", "/blog/b"],
+      ["/blog/c"],
+    ]);
+  });
+
+  it("uses 5000 by default and never more than the protocol allows", () => {
+    const many = Array.from({ length: 5001 }, (_, i) => ({ path: `/p/${i}` }));
+    expect(buildShards(many).map((shard) => shard.pages.length)).toEqual([5000, 1]);
+    expect(buildShards([])).toEqual([]);
+    for (const size of [0, -1, 1.5, MAX_SHARD_SIZE + 1, Number.NaN])
+      expect(() => buildShards(pages, size), String(size)).toThrow(/shard size/);
+  });
+});
+
+describe("planShards and parseShardId", () => {
+  it("plans shards from row counts", () => {
+    expect(planShards({ stores: 12_000, posts: 40, drafts: 0 }, 5000)).toEqual([
+      { id: "stores-1", type: "stores", part: 1, offset: 0, limit: 5000 },
+      { id: "stores-2", type: "stores", part: 2, offset: 5000, limit: 5000 },
+      { id: "stores-3", type: "stores", part: 3, offset: 10_000, limit: 5000 },
+      { id: "posts-1", type: "posts", part: 1, offset: 0, limit: 5000 },
+    ]);
+    expect(planShards({ stores: 5000 }, 5000)).toHaveLength(1);
+    expect(() => planShards({ stores: -1 })).toThrow(/zero or more/);
+    expect(() => planShards({ "Bad Type": 1 })).toThrow(/page type/);
+  });
+
+  it("reads a shard id from a route parameter", () => {
+    expect(parseShardId("stores-2.xml", 5000)).toEqual({ id: "stores-2", type: "stores", part: 2, offset: 5000, limit: 5000 });
+    expect(parseShardId("best-of-2026-1")).toMatchObject({ type: "best-of-2026", part: 1, offset: 0 });
+    expect(parseShardId("stores-02.xml")).toBeNull();
+    for (const bad of ["stores", "stores-0", "stores-.xml", "stores-1.txt", "../x-1", "Stores-1", "stores-1e3", "stores-12345678901", ""]) {
+      expect(parseShardId(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe("XML", () => {
+  it("writes an index with each shard's newest real lastmod", () => {
+    const shards = buildShards(
+      [
+        { path: "/blog/a", type: "blog", lastModified: "2026-03-09" },
+        { path: "/blog/b", type: "blog", lastModified: "2026-04-01" },
+        { path: "/blog/c", type: "blog", lastModified: "2099-01-01" },
+        { path: "/about", lastModified: "not a date" },
+      ],
+      5000,
+      now,
+    );
+    expect(sitemapIndexXml(shards, "https://example.com/", { now })).toBe(
+      [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        "  <sitemap><loc>https://example.com/sitemaps/blog-1.xml</loc><lastmod>2026-04-01</lastmod></sitemap>",
+        "  <sitemap><loc>https://example.com/sitemaps/pages-1.xml</loc></sitemap>",
+        "</sitemapindex>",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("writes an index from planned ids, and an empty index", () => {
+    const xml = sitemapIndexXml([{ id: "stores-1", lastModified: Date.UTC(2026, 2, 9) }, { id: "stores-2" }], origin, {
+      now,
+      sitemapsPath: "/maps/",
+    });
+    expect(xml).toContain("<loc>https://example.com/maps/stores-1.xml</loc><lastmod>2026-03-09T00:00:00.000Z</lastmod>");
+    expect(xml).toContain("<sitemap><loc>https://example.com/maps/stores-2.xml</loc></sitemap>");
+    expect(sitemapIndexXml([], origin)).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</sitemapindex>\n',
+    );
+    expect(() => sitemapIndexXml([], origin, { sitemapsPath: "maps" })).toThrow(/sitemapsPath/);
+  });
+
+  it("writes a shard with loc and real lastmod only", () => {
+    const xml = shardXml(
+      [
+        { path: "/blog/a", lastModified: "2026-03-09" },
+        { path: "/blog/b", lastModified: "2026-02-30" },
+        { path: "/blog/c" },
+        { path: "/blog/page/2" },
+        { path: "/search?q=a&b=<c>'\"" },
+      ],
+      origin,
+      { now },
+    );
+    expect(xml.split("\n")).toEqual([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "  <url><loc>https://example.com/blog/a</loc><lastmod>2026-03-09</lastmod></url>",
+      "  <url><loc>https://example.com/blog/b</loc></url>",
+      "  <url><loc>https://example.com/blog/c</loc></url>",
+      "  <url><loc>https://example.com/search?q=a&amp;b=&lt;c&gt;&apos;&quot;</loc></url>",
+      "</urlset>",
+      "",
+    ]);
+    expect(xml).not.toMatch(/priority|changefreq/);
+    expect(shardXml([], origin)).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>\n',
+    );
+  });
+
+  it("refuses a bad origin and an oversized file", () => {
+    for (const bad of [
+      "example.com",
+      "ftp://example.com",
+      "https://example.com/blog",
+      "https://example.com/?x=1",
+      "https://user:pw@example.com",
+      "",
+    ]) {
+      expect(() => shardXml([], bad), bad).toThrow(/origin/);
+    }
+    const tooMany = Array.from({ length: MAX_SHARD_SIZE + 1 }, (_, i) => ({ path: `/p/${i}` }));
+    expect(() => shardXml(tooMany, origin)).toThrow(/at most 50000/);
+  });
+});

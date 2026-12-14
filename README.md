@@ -1,0 +1,391 @@
+# next-indexing-kit
+
+[![CI](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**One switch for whether a Next.js App Router site may be indexed, and a test that fails if anything disagrees with it.**
+
+A site tells search engines what to index in at least five places: the robots meta tag on every page, the `X-Robots-Tag` header, `robots.txt`, the sitemap, and now `llms.txt`. Before launch they must all say "no". After launch they must all say "yes", except for the pages that are not ready. Keeping five places in step by hand is how a staging site ends up in Google, or a launched site stays `noindex` for a month.
+
+next-indexing-kit puts all five behind one boolean:
+
+```ts
+// lib/indexing.ts
+import { createIndexing } from "@victor-studios/next-indexing-kit";
+
+export const SITE_INDEXABLE = false; // flip on launch day
+
+export const indexing = createIndexing({ indexable: SITE_INDEXABLE, origin: "https://example.com" });
+```
+
+| | `indexable: false` | `indexable: true` |
+| --- | --- | --- |
+| Page robots meta | `noindex, nofollow` on every page | `index, follow`; `noindex, follow` for pages you mark as not ready |
+| `X-Robots-Tag` header | `noindex, nofollow` on every response | not sent |
+| `robots.txt` | crawling allowed, no sitemap line | crawling allowed, sitemap named |
+| Sitemap | index and shard are valid and empty | sharded by page type, `<lastmod>` only where real |
+| `llms.txt` | name and summary, no links | key pages and sections |
+
+And one test keeps it that way:
+
+```ts
+describeIndexingLock({ indexing, expectIndexable: false, appDir, importModule: (file) => import(file) });
+```
+
+It walks every `page.tsx`, resolves each page's robots value the way Next.js does (page first, then the nearest layout), expands dynamic routes with `generateStaticParams`, and fails the run with a list of any page that would be indexable.
+
+No runtime dependencies. `next` is a peer dependency, used for its types.
+
+## Install
+
+```sh
+npm install @victor-studios/next-indexing-kit
+```
+
+Needs Node 20.12 or newer and Next.js with the App Router. The example app and the test suite run on Next.js 16; the peer range allows 14 and later, but 14 and 15 are not covered by CI yet.
+
+## Quick start
+
+A complete app with every file below is in [`examples/basic`](examples/basic). CI builds it with `next build`, starts it, and checks the real responses.
+
+### 1. The switch
+
+```ts
+// lib/indexing.ts
+import { createIndexing } from "@victor-studios/next-indexing-kit";
+
+export const SITE_INDEXABLE = false;
+
+export const indexing = createIndexing({
+  indexable: SITE_INDEXABLE,
+  origin: "https://example.com",
+  ai: "block-training",   // "allow" (default), "block-training" or "block-all"
+  disallow: ["/api/"],
+});
+```
+
+Make the switch a constant in your code, not an environment variable. Then opening the site is a reviewed pull request, and a stray setting on one deployment cannot do it.
+
+### 2. Pages
+
+```tsx
+// app/layout.tsx
+export const metadata: Metadata = {
+  title: "Example Guides",
+  robots: indexing.siteRobots(), // pages without their own robots value inherit this
+};
+```
+
+```tsx
+// app/blog/[slug]/page.tsx
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const post = await getPost((await params).slug);
+  return indexing.pageMetadata({
+    title: post.title,
+    description: post.description,
+    path: `/blog/${post.slug}`,   // becomes an absolute canonical URL
+    pass: post.ready,             // false keeps this page noindex after launch too
+  });
+}
+```
+
+`indexing.pageRobots(pass)` gives just the robots value if you build the rest of the metadata yourself.
+
+### 3. The header
+
+```ts
+// next.config.ts
+const config: NextConfig = {
+  headers: async () => [...indexing.headers()],
+};
+```
+
+A second lock behind the meta tag. It also covers responses that have no HTML head: images, PDFs, route handlers.
+
+### 4. robots.txt
+
+```ts
+// app/robots.ts
+export default function robots(): MetadataRoute.Robots {
+  return indexing.robots();
+}
+```
+
+### 5. Sitemap
+
+```ts
+// app/sitemap.xml/route.ts
+export const dynamic = "force-static";
+
+export function GET() {
+  return indexing.sitemapIndex(listablePages());
+}
+```
+
+```ts
+// app/sitemaps/[shard]/route.ts
+export const dynamic = "force-static";
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return indexing.sitemapParams(listablePages());
+}
+
+export async function GET(_request: Request, { params }: { params: Promise<{ shard: string }> }) {
+  return indexing.sitemapShard(listablePages(), (await params).shard);
+}
+```
+
+`listablePages()` is yours. It returns the pages that may be listed once the site is open:
+
+```ts
+[
+  { path: "/", type: "pages" },
+  { path: "/blog/first-post", type: "blog", lastModified: "2026-03-09" },
+]
+```
+
+### 6. llms.txt
+
+```ts
+// app/llms.txt/route.ts
+export const dynamic = "force-static";
+
+export function GET() {
+  return indexing.llmsTxt({
+    name: "Example Guides",
+    description: "Short guides, each written from named sources.",
+    details: "Every figure on this site is taken from a named source.",
+    hubs: [{ path: "/", title: "Home", note: "Where to start" }],
+    headings: { blog: "Guides" },
+    pages: listablePages(), // each with a title, and a description if you have one
+  });
+}
+```
+
+### 7. The test
+
+```ts
+// tests/indexing.test.ts
+import path from "node:path";
+import { describeIndexingLock } from "@victor-studios/next-indexing-kit/vitest";
+import { GET as llmsTxt } from "../app/llms.txt/route";
+import robots from "../app/robots";
+import { GET as sitemapIndex } from "../app/sitemap.xml/route";
+import { indexing } from "../lib/indexing";
+import nextConfig from "../next.config";
+
+describeIndexingLock({
+  indexing,
+  expectIndexable: false,
+  appDir: path.join(import.meta.dirname, "..", "app"),
+  importModule: (file) => import(/* @vite-ignore */ file),
+  expectUrls: ["/", "/blog/first-post"],
+  robots,
+  sitemapIndex,
+  llmsTxt,
+  headers: () => nextConfig.headers?.(),
+});
+```
+
+`importModule` has to be written in your test file. That way vitest, not Node, imports your pages, so TypeScript, JSX and your path aliases work.
+
+### Launch day
+
+One pull request, two lines:
+
+```diff
+- export const SITE_INDEXABLE = false;
++ export const SITE_INDEXABLE = true;
+```
+
+```diff
+-   expectIndexable: false,
++   expectIndexable: true,
+```
+
+If only one of them changes, the test fails. That is the point: the site cannot open by accident, and it cannot open without the change showing up in review.
+
+## What you get, in detail
+
+### Hidden does not mean blocked
+
+While the site is hidden, `robots.txt` still **allows** crawling. This looks backwards and is deliberate. A crawler that is blocked in robots.txt never fetches the page, so it never sees `noindex`, and a search engine can still list a blocked URL it found through a link. `noindex` only works on pages that can be fetched.
+
+For the same reason `disallow: ["/"]` throws. To hide the site, set `indexable: false`.
+
+### Sitemaps that only say true things
+
+- **`<lastmod>` is written only for a real date.** `"2026-03-09"`, an ISO date-time with a time zone, a `Date`, or milliseconds. An empty value, a day that does not exist (`2026-02-30`), zero, or a moment more than a day in the future is left out. There is no fallback to the build time: a sitemap that stamps every URL with "now" on each deploy teaches search engines to ignore its dates.
+- **Sharded by page type**, 5,000 URLs per file by default (the protocol's limit is 50,000). `/sitemap.xml` is an index; shards are `/sitemaps/blog-1.xml`, `/sitemaps/blog-2.xml`. One slow or broken page type does not take the others down with it, and Search Console reports coverage per shard.
+- **A shard's `<lastmod>` in the index** is the newest real date among its pages.
+- **Stable.** Pages are sorted by path inside a type, so a shard's contents do not shuffle between builds.
+- **Clean.** Paginated URLs (`/blog/page/2`, `?page=2`), paths with `//`, and duplicates are dropped. Trailing slashes are trimmed. Only `<loc>` and `<lastmod>` are written, no `priority` or `changefreq`.
+
+### Large sites: shards from a database
+
+When there are too many pages to load at once, plan the shards from counts and read one slice per request:
+
+```ts
+import { parseShardId, planShards, shardXml, sitemapIndexXml } from "@victor-studios/next-indexing-kit";
+
+// app/sitemap.xml/route.ts
+export async function GET() {
+  const plan = indexing.indexable ? planShards({ stores: await countStores(), posts: await countPosts() }) : [];
+  return new Response(sitemapIndexXml(plan, indexing.origin), { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+}
+
+// app/sitemaps/[shard]/route.ts
+export async function GET(_request: Request, { params }: { params: Promise<{ shard: string }> }) {
+  const slice = parseShardId((await params).shard); // "stores-2.xml" -> { type: "stores", part: 2, offset: 5000, limit: 5000 }
+  if (!slice || !indexing.indexable) return new Response("Not found", { status: 404 });
+  const rows = await listStores({ offset: slice.offset, limit: slice.limit });
+  if (rows.length === 0) return new Response("Not found", { status: 404 });
+  const pages = rows.map((row) => ({ path: `/stores/${row.slug}`, lastModified: row.updatedAt }));
+  return new Response(shardXml(pages, indexing.origin), { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+}
+```
+
+Order the query by something stable (an id or a slug), or URLs will move between shards.
+
+### robots.txt and AI crawlers
+
+`indexing.robots()` names the crawlers it welcomes, so none is left to guess from the `*` rule, and applies one of three AI policies:
+
+| `ai` | Training crawlers | AI search crawlers | User-triggered fetchers |
+| --- | --- | --- | --- |
+| `"allow"` (default) | welcome | welcome | welcome |
+| `"block-training"` | refused | welcome | welcome |
+| `"block-all"` | refused | refused | refused |
+
+Classic search engines (`Googlebot`, `Bingbot`, `DuckDuckBot`, `Applebot`) are never affected by the AI policy.
+
+| Group | Names |
+| --- | --- |
+| Training | `GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`, `meta-externalagent`, `Amazonbot` |
+| AI search | `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `DuckAssistBot` |
+| User-triggered | `ChatGPT-User`, `Claude-User`, `Perplexity-User`, `MistralAI-User` |
+
+Add your own with `alsoAllow: ["ExampleBot"]` and `alsoBlock: ["BadBot"]`.
+
+Three honest caveats:
+
+- **This grouping is our reading of what each operator has published, and it will go out of date.** Operators add, rename and repurpose crawlers. Check a name against the operator's own documentation before you rely on it.
+- **The list is short on purpose.** For a comprehensive, maintained list of AI crawlers, use [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt) (MIT) and pass the names you want through `alsoBlock`. This package does not copy that project's data.
+- **robots.txt is a request.** Well-behaved crawlers honour it. It does not stop a crawler that ignores it; that takes a firewall or your CDN's bot controls.
+
+### llms.txt
+
+`llmsTxt` writes the layout proposed at [llmstxt.org](https://llmstxt.org): an H1, a summary in a blockquote, optional paragraphs, then H2 sections of links, with an `Optional` section for page types you name in `optional`. A hub is listed under "Key pages" only when its path is among the pages being published, so the file never links to a page that is not there.
+
+llms.txt is a proposal, not a standard, and we have no evidence that any particular assistant reads it. It is cheap to serve and harmless; do not expect it to change anything measurable.
+
+### www redirect
+
+Two hosts serving the same pages is the other common way to confuse an index. In `proxy.ts` (`middleware.ts` before Next.js 16):
+
+```ts
+export function proxy(request: NextRequest) {
+  const target = indexing.wwwRedirect(request);
+  return target ? NextResponse.redirect(target, 308) : NextResponse.next();
+}
+```
+
+It redirects only the site's own `www.` host, and always builds the target from your configured origin. Host headers come from the client, so `www.evil.example` gets no redirect and can never appear in a `Location` header.
+
+## The test helpers
+
+`@victor-studios/next-indexing-kit/vitest` exports `describeIndexingLock(options)`:
+
+| Option | |
+| --- | --- |
+| `indexing` | The object from `createIndexing` |
+| `expectIndexable` | What the switch should be. The suite fails if the two differ |
+| `appDir` | Absolute path of your `app` directory |
+| `importModule` | `(file) => import(file)`, written in your test file |
+| `expectUrls` | URLs that must be among those checked, so a loader that returns nothing cannot pass silently |
+| `minRoutes` | Fail unless at least this many URLs were checked |
+| `params` | Params for dynamic routes without `generateStaticParams`: `{ "/shop/[id]": [{ id: "1" }] }` |
+| `skip` | Route patterns to leave out |
+| `robots`, `sitemapIndex`, `llmsTxt`, `headers` | Your real handlers, so the test checks what you serve and not only what the kit would produce |
+| `paramsAsPromise` | `false` for Next.js 14, where `params` is a plain object |
+
+While hidden it checks: no route is indexable; robots.txt allows crawling and names no sitemap; `X-Robots-Tag: noindex` is sent on every path; the sitemap index lists nothing; llms.txt links to nothing. Once open it checks that robots.txt names the sitemap and the site-wide noindex header is gone.
+
+A failure reads like this:
+
+```text
+IndexingLockError: The site is meant to be hidden from search, but:
+  - /pricing is indexable (no robots value on the page or any layout)
+  - /blog/first-post is indexable (robots from its page)
+  - /shop/[id] was not checked: dynamic route without generateStaticParams: pass params for it, or list it in skip
+```
+
+A route that cannot be checked is a failure, not a pass.
+
+Not using vitest? `@victor-studios/next-indexing-kit/testing` has the same checks as plain functions that throw: `assertNoIndexableRoutes`, `assertRobotsWhileHidden`, `assertSitemapEmpty`, `assertLlmsTxtEmpty`, `assertNoindexHeader`, plus `checkRoutes` and `isIndexable` if you want the raw results.
+
+### What the route check does and does not see
+
+It reads metadata by importing your page and layout modules and calling `generateMetadata`. It does not render pages or run a server. So it sees:
+
+- `metadata` and `generateMetadata` on pages and layouts, including nested layouts and route groups;
+- every param set from `generateStaticParams`;
+- a `googleBot` override that re-opens a page the general rule closed.
+
+It does not see:
+
+- a `<meta name="robots">` tag written by hand in JSX;
+- robots values that depend on the request (cookies, headers, search params);
+- pages under the Pages Router.
+
+The `X-Robots-Tag` header is the backstop for the first two: it is applied to every response whatever the page renders.
+
+## Without `createIndexing`
+
+Every piece is exported on its own: `buildShards`, `planShards`, `parseShardId`, `sitemapIndexXml`, `shardXml`, `sitemapPath`, `realLastmod`, `buildRobots`, `llmsTxt`, `wwwRedirectUrl`, and the crawler lists `SEARCH_CRAWLERS`, `AI_SEARCH_CRAWLERS`, `AI_USER_AGENTS`, `AI_TRAINING_CRAWLERS`. All typed. The XML and text builders do not import `next`, so they work in any framework.
+
+## How it compares
+
+| | next-indexing-kit | [next-sitemap](https://github.com/iamvishnusankar/next-sitemap) | Next.js built-ins (`app/sitemap.ts`, `app/robots.ts`) |
+| --- | --- | --- | --- |
+| Sitemap from your routes automatically | No, you pass the pages | Yes, from the build output | No, you return the entries |
+| Split large sitemaps | Yes, by page type | Yes (`sitemapSize`) | Yes (`generateSitemaps`) |
+| `<lastmod>` | Only real dates you supply | `autoLastmod`, on by default | What you return |
+| robots.txt | Yes, with an AI-crawler policy | Yes (`generateRobotsTxt`, custom policies) | Yes, you write the rules |
+| Site-wide indexable switch | Yes | No | No |
+| Robots meta and `X-Robots-Tag` tied to the same switch | Yes | No | No |
+| llms.txt | Yes | No | No |
+| Test that fails when a page is indexable too early | Yes | No | No |
+| Image, video and news sitemaps, alternate languages | No | Yes | Partly |
+| Pages Router | No | Yes | No |
+
+What the others do better:
+
+- **next-sitemap** needs far less wiring. It reads your build output and writes the sitemap and robots.txt for you, supports the Pages Router, and handles Google News, image and video sitemaps and alternate-language links. If your site is already public and you only need a sitemap, it is the simpler choice.
+- **The Next.js built-ins** need no package at all, are documented by the framework, and are enough for a small site that was never meant to be hidden.
+
+What this kit adds is the part neither covers: a single place that decides whether the site is indexable, every surface reading from it, and a test that proves they agree.
+
+next-sitemap facts are from its README as of December 2026. The Next.js column is from memory of the framework's documentation and was not re-checked for this release; confirm against the current docs.
+
+## Limits
+
+- **App Router only.**
+- **Tested on Next.js 16.** The peer range allows 14 and later; 14 and 15 are not in CI.
+- **You supply the page list.** The kit does not discover routes for the sitemap.
+- **No image, video or news sitemap extensions, and no `hreflang` alternates.**
+- **The route check reads metadata, it does not render.** See [what it does and does not see](#what-the-route-check-does-and-does-not-see).
+- **`noindex` is not access control.** A hidden site is still public to anyone with the URL. Put a staging site behind authentication if its content is private.
+
+## Contributing
+
+Bug reports and focused pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+[MIT](LICENSE) © Victor Studios
+
+---
+
+Built by [Victor Studios](https://victorstudios.org). Extracted from the indexing layer of our own content sites (Earndex, Study Tools and Energy Tools), which stay hidden behind this switch until their launch day.

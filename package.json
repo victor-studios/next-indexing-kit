@@ -1,0 +1,80 @@
+{
+  "name": "@victor-studios/next-indexing-kit",
+  "version": "0.1.0",
+  "description": "One switch for whether a Next.js App Router site may be indexed: sharded sitemaps with real lastmod only, llms.txt, robots.txt with AI-crawler rules, and a test helper that fails the run if any page is indexable before launch.",
+  "license": "MIT",
+  "author": "Victor Studios (https://victorstudios.org)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/victor-studios/next-indexing-kit.git"
+  },
+  "homepage": "https://github.com/victor-studios/next-indexing-kit#readme",
+  "bugs": "https://github.com/victor-studios/next-indexing-kit/issues",
+  "keywords": [
+    "nextjs",
+    "next",
+    "app-router",
+    "sitemap",
+    "robots.txt",
+    "llms.txt",
+    "noindex",
+    "seo",
+    "ai-crawlers",
+    "vitest"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./testing": {
+      "types": "./lib/testing.d.ts",
+      "default": "./lib/testing.js"
+    },
+    "./vitest": {
+      "types": "./lib/vitest.d.ts",
+      "default": "./lib/vitest.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "next": ">=14.0.0",
+    "vitest": ">=2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "next": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

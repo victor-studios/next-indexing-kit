@@ -1,0 +1,191 @@
+import { type LastModified, latestLastmod, realLastmod } from "./dates.js";
+import { escapeXml, normalizeOrigin } from "./origin.js";
+
+/** One URL for the sitemap. */
+export interface SitemapPage {
+  /** Path from the site root, starting with a slash: `/blog/my-post`. */
+  path: string;
+  /** Groups pages into shards: `blog`, `stores`. Lower-case letters, digits and hyphens. Default `pages`. */
+  type?: string;
+  /** When the page's content last changed. Left out of the sitemap unless it is a real date. */
+  lastModified?: LastModified;
+}
+
+export interface Shard {
+  /** `<type>-<n>`, for example `blog-1`. The file is served as `<id>.xml`. */
+  id: string;
+  pages: SitemapPage[];
+}
+
+/** URLs per shard. Small enough that one shard stays quick to build and well under the protocol limit. */
+export const DEFAULT_SHARD_SIZE = 5000;
+/** The sitemap protocol allows at most this many URLs in one file. */
+export const MAX_SHARD_SIZE = 50_000;
+export const DEFAULT_SHARD_TYPE = "pages";
+export const DEFAULT_SITEMAPS_PATH = "/sitemaps";
+
+const TYPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const PAGE_QUERY = /(?:^|&)page=\d+(?:&|$)/;
+const PAGE_PATH = /\/page\/\d+\/?$/;
+
+function checkSize(size: number): number {
+  if (!Number.isInteger(size) || size < 1 || size > MAX_SHARD_SIZE) {
+    throw new Error(`next-indexing-kit: shard size must be a whole number from 1 to ${MAX_SHARD_SIZE} (got ${size})`);
+  }
+  return size;
+}
+
+function checkType(type: string): string {
+  if (!TYPE.test(type)) {
+    throw new Error(`next-indexing-kit: page type ${JSON.stringify(type)} must be lower-case letters, digits and hyphens, such as "blog"`);
+  }
+  return type;
+}
+
+/**
+ * The path to list, or null when the URL must not be in a sitemap.
+ *
+ * Dropped: paths that do not start with a slash, paths with `//`, and paginated URLs
+ * (`/blog/page/2`, `?page=2`), which are list views, not pages of their own.
+ * A fragment is removed, and so is a trailing slash except on the root.
+ */
+export function sitemapPath(path: string): string | null {
+  const hash = path.indexOf("#");
+  const bare = hash === -1 ? path : path.slice(0, hash);
+  const queryAt = bare.indexOf("?");
+  const pathname = queryAt === -1 ? bare : bare.slice(0, queryAt);
+  const search = queryAt === -1 ? "" : bare.slice(queryAt + 1);
+  if (!pathname.startsWith("/") || pathname.includes("//") || /\s/.test(pathname)) return null;
+  if (PAGE_QUERY.test(search) || PAGE_PATH.test(pathname)) return null;
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return search ? `${normalized}?${search}` : normalized;
+}
+
+/** Pages with sitemap-safe paths, real lastmod values only, and each path once. */
+export function pagesForSitemap(pages: readonly SitemapPage[], now: Date = new Date()): SitemapPage[] {
+  const seen = new Set<string>();
+  const kept: SitemapPage[] = [];
+  for (const page of pages) {
+    const path = sitemapPath(page.path);
+    if (!path || seen.has(path)) continue;
+    seen.add(path);
+    kept.push({ path, type: checkType(page.type ?? DEFAULT_SHARD_TYPE), lastModified: realLastmod(page.lastModified, now) });
+  }
+  return kept;
+}
+
+/**
+ * Group pages into shards by type, at most `size` URLs each, sorted by path so a shard's contents
+ * do not shuffle between builds. Filter out pages that must not be indexed before calling this.
+ */
+export function buildShards(pages: readonly SitemapPage[], size: number = DEFAULT_SHARD_SIZE, now: Date = new Date()): Shard[] {
+  checkSize(size);
+  const byType = new Map<string, SitemapPage[]>();
+  for (const page of pagesForSitemap(pages, now)) {
+    const type = page.type ?? DEFAULT_SHARD_TYPE;
+    const list = byType.get(type);
+    if (list) list.push(page);
+    else byType.set(type, [page]);
+  }
+  const shards: Shard[] = [];
+  for (const [type, list] of byType) {
+    const sorted = [...list].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    for (let i = 0; i < sorted.length; i += size) shards.push({ id: `${type}-${i / size + 1}`, pages: sorted.slice(i, i + size) });
+  }
+  return shards;
+}
+
+/** One planned shard of a large page type that is read from a database a slice at a time. */
+export interface ShardSlice {
+  id: string;
+  type: string;
+  /** 1-based part number. */
+  part: number;
+  /** Rows to skip. */
+  offset: number;
+  /** Rows to read. */
+  limit: number;
+}
+
+/**
+ * Shard ids from row counts, for sites too large to load every page to build the index.
+ * `planShards({ stores: 12000, posts: 40 })` gives `stores-1`, `stores-2`, `stores-3`, `posts-1`.
+ * A type with a count of zero gets no shard.
+ */
+export function planShards(counts: Readonly<Record<string, number>>, size: number = DEFAULT_SHARD_SIZE): ShardSlice[] {
+  checkSize(size);
+  const slices: ShardSlice[] = [];
+  for (const [type, count] of Object.entries(counts)) {
+    checkType(type);
+    if (!Number.isFinite(count) || count < 0) throw new Error(`next-indexing-kit: count for "${type}" must be zero or more (got ${count})`);
+    const parts = Math.ceil(count / size);
+    for (let part = 1; part <= parts; part += 1) slices.push({ id: `${type}-${part}`, type, part, offset: (part - 1) * size, limit: size });
+  }
+  return slices;
+}
+
+/**
+ * Read a shard id from a route parameter: `"stores-2.xml"` or `"stores-2"` gives type `stores`, part 2,
+ * and the offset and limit to query. Null for anything that is not a shard id.
+ */
+export function parseShardId(param: string, size: number = DEFAULT_SHARD_SIZE): ShardSlice | null {
+  checkSize(size);
+  const match = /^([a-z0-9]+(?:-[a-z0-9]+)*)-([1-9]\d{0,8})(?:\.xml)?$/.exec(param);
+  if (!match) return null;
+  const type = match[1] as string;
+  const part = Number(match[2]);
+  return { id: `${type}-${part}`, type, part, offset: (part - 1) * size, limit: size };
+}
+
+/** An entry of the sitemap index: a built shard, or just an id with the date its newest page changed. */
+export type IndexEntry = Shard | { id: string; lastModified?: LastModified };
+
+export interface SitemapXmlOptions {
+  /** Where the shard files are served. Default `/sitemaps`. */
+  sitemapsPath?: string;
+  /** The clock used to reject dates in the future. */
+  now?: Date;
+}
+
+const XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>';
+const NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+function basePath(path: string | undefined): string {
+  const value = (path ?? DEFAULT_SITEMAPS_PATH).replace(/\/+$/, "");
+  if (!value.startsWith("/") || value.includes("//"))
+    throw new Error(`next-indexing-kit: sitemapsPath must start with one slash (got ${JSON.stringify(path)})`);
+  return value;
+}
+
+/** The sitemap index: one `<sitemap>` per shard. A shard's lastmod is the newest real lastmod among its pages. */
+export function sitemapIndexXml(entries: readonly IndexEntry[], origin: string, options: SitemapXmlOptions = {}): string {
+  const root = normalizeOrigin(origin);
+  const base = basePath(options.sitemapsPath);
+  const now = options.now ?? new Date();
+  const items = entries.map((entry) => {
+    const lastmod =
+      "pages" in entry
+        ? latestLastmod(
+            entry.pages.map((page) => page.lastModified),
+            now,
+          )
+        : realLastmod(entry.lastModified, now);
+    return `  <sitemap><loc>${escapeXml(`${root}${base}/${entry.id}.xml`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`;
+  });
+  return `${XML_HEAD}\n<sitemapindex xmlns="${NAMESPACE}">\n${items.join("\n")}${items.length ? "\n" : ""}</sitemapindex>\n`;
+}
+
+/** One sitemap file. Only `<loc>` and, when it is real, `<lastmod>`: no priority or changefreq. */
+export function shardXml(pages: readonly SitemapPage[], origin: string, options: Pick<SitemapXmlOptions, "now"> = {}): string {
+  const root = normalizeOrigin(origin);
+  const now = options.now ?? new Date();
+  if (pages.length > MAX_SHARD_SIZE)
+    throw new Error(`next-indexing-kit: a sitemap file holds at most ${MAX_SHARD_SIZE} URLs (got ${pages.length})`);
+  const items = pages.flatMap((page) => {
+    const path = sitemapPath(page.path);
+    if (!path) return [];
+    const lastmod = realLastmod(page.lastModified, now);
+    return [`  <url><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`];
+  });
+  return `${XML_HEAD}\n<urlset xmlns="${NAMESPACE}">\n${items.join("\n")}${items.length ? "\n" : ""}</urlset>\n`;
+}
