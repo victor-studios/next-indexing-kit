@@ -71,7 +71,7 @@ jobs:
         working-directory: examples/basic
         run: |
           cat > next.config.mjs <<'JS'
-          import { createIndexing } from "@victor-studios/next-indexing-kit";
+          import { createIndexing } from "next-indexing-kit";
 
           // Same options as lib/indexing.ts, which a .mjs config cannot import.
           const indexing = createIndexing({ indexable: false, origin: "https://example.com", ai: "block-training", disallow: ["/api/"] });

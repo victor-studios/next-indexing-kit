@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/next-indexing-kit/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/next-indexing-kit)
 
 **One switch for whether a Next.js App Router site may be indexed, and a test that fails if anything disagrees with it.**
 
@@ -11,7 +12,7 @@ next-indexing-kit puts all five behind one boolean:
 
 ```ts
 // lib/indexing.ts
-import { createIndexing } from "@victor-studios/next-indexing-kit";
+import { createIndexing } from "next-indexing-kit";
 
 export const SITE_INDEXABLE = false; // flip on launch day
 
@@ -39,10 +40,10 @@ No runtime dependencies. `next` is a peer dependency, used for its types.
 ## Install
 
 ```sh
-npm install @victor-studios/next-indexing-kit
+npm install next-indexing-kit
 ```
 
-The package is not published to npm yet, so that command will not work today. Until it is, clone the repo, run `npm ci && npm run build`, and install the folder: `npm install /path/to/next-indexing-kit`.
+The package is not published to npm yet, so that command will not work today. Until it is, install it from GitHub with `npm install github:victor-studios/next-indexing-kit`; npm builds it during the install.
 
 Needs Node 20.12 or newer and Next.js 14 or later with the App Router. The package's own test suite runs on Next.js 16. CI also builds the example app and runs its indexing lock and HTTP checks on Next.js 14.0.0, the newest 14.x, the newest 15.x and 16, all on Node 24. What the older versions need:
 
@@ -58,7 +59,7 @@ A complete app with every file below is in [`examples/basic`](examples/basic). C
 
 ```ts
 // lib/indexing.ts
-import { createIndexing } from "@victor-studios/next-indexing-kit";
+import { createIndexing } from "next-indexing-kit";
 
 export const SITE_INDEXABLE = false;
 
@@ -174,7 +175,7 @@ export function GET() {
 ```ts
 // tests/indexing.test.ts
 import path from "node:path";
-import { describeIndexingLock } from "@victor-studios/next-indexing-kit/vitest";
+import { describeIndexingLock } from "next-indexing-kit/vitest";
 import { GET as llmsTxt } from "../app/llms.txt/route";
 import robots from "../app/robots";
 import { GET as sitemapIndex } from "../app/sitemap.xml/route";
@@ -252,7 +253,7 @@ Each of those `<url>` entries then gets one `<xhtml:link rel="alternate" hreflan
 When there are too many pages to load at once, plan the shards from counts and read one slice per request:
 
 ```ts
-import { parseShardId, planShards, shardXml, sitemapIndexXml } from "@victor-studios/next-indexing-kit";
+import { parseShardId, planShards, shardXml, sitemapIndexXml } from "next-indexing-kit";
 
 // app/sitemap.xml/route.ts
 export async function GET() {
@@ -320,7 +321,7 @@ It redirects only the site's own `www.` host, and always builds the target from 
 
 ## The test helpers
 
-`@victor-studios/next-indexing-kit/vitest` exports `describeIndexingLock(options)`:
+`next-indexing-kit/vitest` exports `describeIndexingLock(options)`:
 
 | Option | |
 | --- | --- |
@@ -348,7 +349,7 @@ IndexingLockError: The site is meant to be hidden from search, but:
 
 A route that cannot be checked is a failure, not a pass.
 
-Not using vitest? `@victor-studios/next-indexing-kit/testing` has the same checks as plain functions that throw: `assertNoIndexableRoutes`, `assertRobotsWhileHidden`, `assertSitemapEmpty`, `assertLlmsTxtEmpty`, `assertNoindexHeader`, plus `checkRoutes` and `isIndexable` if you want the raw results.
+Not using vitest? `next-indexing-kit/testing` has the same checks as plain functions that throw: `assertNoIndexableRoutes`, `assertRobotsWhileHidden`, `assertSitemapEmpty`, `assertLlmsTxtEmpty`, `assertNoindexHeader`, plus `checkRoutes` and `isIndexable` if you want the raw results.
 
 ### A robots.txt file instead of `app/robots.ts`
 
@@ -428,4 +429,4 @@ Bug reports and focused pull requests are welcome. See [CONTRIBUTING.md](CONTRIB
 
 ---
 
-Built by [Victor Studios](https://vstd.io). Extracted from the indexing layer of our own content sites.
+Built by [Victor Studios](https://github.com/victor-studios). Documentation: [victor-studios.github.io/open-source](https://victor-studios.github.io/open-source/packages/next-indexing-kit). Extracted from the indexing layer of our own content sites.
