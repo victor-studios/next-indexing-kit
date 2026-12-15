@@ -3,6 +3,7 @@
 [![CI](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/next-indexing-kit/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/next-indexing-kit)
+[![npm](https://img.shields.io/npm/v/next-indexing-kit)](https://www.npmjs.com/package/next-indexing-kit)
 
 **One switch for whether a Next.js App Router site may be indexed, and a test that fails if anything disagrees with it.**
 
@@ -42,8 +43,6 @@ No runtime dependencies. `next` is a peer dependency, used for its types.
 ```sh
 npm install next-indexing-kit
 ```
-
-The package is not published to npm yet, so that command will not work today. Until it is, install it from GitHub with `npm install github:victor-studios/next-indexing-kit`; npm builds it during the install.
 
 Needs Node 20.12 or newer and Next.js 14 or later with the App Router. The package's own test suite runs on Next.js 16. CI also builds the example app and runs its indexing lock and HTTP checks on Next.js 14.0.0, the newest 14.x, the newest 15.x and 16, all on Node 24. What the older versions need:
 
