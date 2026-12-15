@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `assertNoindexHeader` accepted a `headers()` rule that only applies when a `has` or `missing` condition holds; it does not cover every path.
 - `realLastmod` published a 1970 date for a Unix time in seconds; numbers before 1973 (read as milliseconds) are now dropped.
 - `llmsTxt` broke the Markdown link when a path contained parentheses; they are now percent-encoded.
+- The route check now builds params for nested dynamic routes as Next.js does: the parent segment's `generateStaticParams` runs first and the child's runs once per parent params object. Before, a child ran with no parent params and URLs such as `/[lang]/blog/[slug]` lost their `[lang]` part. A segment nobody supplies a value for is reported as unchecked.
 - README: the package is not on npm yet, and the footer no longer names sites that may not be public.
 
 ## [0.1.0] - 2026-12-15
