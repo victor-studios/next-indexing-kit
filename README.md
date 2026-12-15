@@ -44,7 +44,11 @@ npm install @victor-studios/next-indexing-kit
 
 The package is not published to npm yet, so that command will not work today. Until it is, clone the repo, run `npm ci && npm run build`, and install the folder: `npm install /path/to/next-indexing-kit`.
 
-Needs Node 20.12 or newer and Next.js with the App Router. The example app and the test suite run on Next.js 16; the peer range allows 14 and later, but 14 and 15 are not covered by CI yet.
+Needs Node 20.12 or newer and Next.js 14 or later with the App Router. The package's own test suite runs on Next.js 16. CI also builds the example app and runs its indexing lock and HTTP checks on Next.js 14.0.0, the newest 14.x, the newest 15.x and 16, all on Node 24. What the older versions need:
+
+- **Next.js 15 and earlier:** the www redirect lives in `middleware.ts` with `export function middleware`, not `proxy.ts`.
+- **Next.js 14:** `next.config.ts` is not supported; use `next.config.mjs` (or `.js`). Pass `paramsAsPromise: false` to `describeIndexingLock`, because 14 passes `params` as a plain object. Pages that `await params` still work there.
+- **Next.js 15:** run `next build` from the app's own directory. With `next build some/dir` from elsewhere, 15 resolved the relative imports of `next.config.ts` against the working directory in our CI.
 
 ## Quick start
 
@@ -408,7 +412,7 @@ next-sitemap facts are from its README as of December 2026. The Next.js column i
 ## Limits
 
 - **App Router only.**
-- **Tested on Next.js 16.** The peer range allows 14 and later; 14 and 15 are not in CI.
+- **Tested on Next.js 14, 15 and 16.** CI covers 14.0.0, the newest 14.x and 15.x, and 16; minor versions in between are not tested one by one. See [Install](#install) for what 14 and 15 need.
 - **You supply the page list.** The kit does not discover routes for the sitemap.
 - **No image, video or news sitemap extensions.** hreflang alternates are supported.
 - **The route check reads metadata, it does not render.** See [what it does and does not see](#what-the-route-check-does-and-does-not-see).

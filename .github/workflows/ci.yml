@@ -82,10 +82,15 @@ jobs:
       - run: npm run build
       - name: The example's indexing lock passes
         run: npx vitest run examples/basic
-      - run: npx next build examples/basic
+      # Built from its own directory: Next.js 15 resolves relative imports in next.config.ts against
+      # the working directory, so `next build examples/basic` from the repo root loads the wrong file.
+      - name: Build the example
+        working-directory: examples/basic
+        run: npx next build
       - name: The hidden site sends noindex and lists nothing
+        working-directory: examples/basic
         run: |
-          npx next start examples/basic -p 4731 &
+          npx next start -p 4731 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:4731/robots.txt >/dev/null && break; sleep 1; done
           curl -sI http://127.0.0.1:4731/ | grep -i "x-robots-tag: noindex, nofollow"
           curl -s http://127.0.0.1:4731/blog/first-post | grep -q '<meta name="robots" content="noindex, nofollow"/>'
