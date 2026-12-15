@@ -1,4 +1,6 @@
 import path from "node:path";
+// The function Next.js uses to turn the object from app/robots.ts into robots.txt text.
+import { resolveRobots } from "next/dist/build/webpack/loaders/metadata/resolve-route-data.js";
 import { describe, expect, it } from "vitest";
 import { buildRobots, createIndexing } from "../src/index.js";
 import {
@@ -12,6 +14,7 @@ import {
   findPageFiles,
   IndexingLockError,
   isIndexable,
+  parseRobotsTxt,
   routeOf,
 } from "../src/testing.js";
 
@@ -194,6 +197,65 @@ describe("the other locks", () => {
         ],
       }),
     ).not.toThrow();
+  });
+
+  it("robots.txt text: passes the kit's own output as Next.js renders it", () => {
+    for (const ai of ["allow", "block-training", "block-all"] as const) {
+      const robots = buildRobots({ indexable: false, origin, ai, disallow: ["/api/"] });
+      const text = resolveRobots(robots);
+      expect(() => assertRobotsWhileHidden(text)).not.toThrow();
+      const parsed = parseRobotsTxt(text);
+      expect(parsed.sitemap).toEqual([]);
+      expect(parsed.rules).toEqual(
+        [robots.rules].flat().map((rule) => ({
+          userAgent: [rule.userAgent ?? "*"].flat(),
+          ...(rule.allow ? { allow: [rule.allow].flat() } : {}),
+          ...(rule.disallow ? { disallow: [rule.disallow].flat() } : {}),
+        })),
+      );
+    }
+    expect(() => assertRobotsWhileHidden(resolveRobots(buildRobots({ indexable: true, origin })))).toThrow(
+      /names a sitemap \(https:\/\/example\.com\/sitemap\.xml\)/,
+    );
+  });
+
+  it("robots.txt text: fails on Disallow: / for *", () => {
+    const text = "# Keep everyone out\nUser-agent: *\nDisallow: /\n";
+    expect(parseRobotsTxt(text)).toEqual({ rules: [{ userAgent: ["*"], disallow: ["/"] }], sitemap: [] });
+    expect(() => assertRobotsWhileHidden(text)).toThrow(/disallows everything for \*/);
+    expect(() => assertRobotsWhileHidden("user-AGENT: Googlebot\r\nDISALLOW: /*   # all\r\n")).toThrow(/for Googlebot/);
+  });
+
+  it("robots.txt text: fails on a Sitemap line", () => {
+    const text = "User-agent: *\nAllow: /\n\nSitemap: https://example.com/sitemap.xml\n";
+    expect(parseRobotsTxt(text)).toEqual({ rules: [{ userAgent: ["*"], allow: ["/"] }], sitemap: ["https://example.com/sitemap.xml"] });
+    expect(() => assertRobotsWhileHidden(text)).toThrow(/names a sitemap \(https:\/\/example\.com\/sitemap\.xml\)/);
+  });
+
+  it("parseRobotsTxt: groups user agents, skips comments, blank lines, other fields and rules outside a group", () => {
+    const text = [
+      "\uFEFFDisallow: /orphan",
+      "# comment",
+      "User-agent: a",
+      "User-agent: b",
+      "",
+      "Crawl-delay: 5",
+      "Allow: /",
+      "Sitemap: https://example.com/s.xml",
+      "Disallow: /private # trailing comment",
+      "Disallow:",
+      "User-agent: c",
+      "Disallow: /",
+    ].join("\n");
+    expect(parseRobotsTxt(text)).toEqual({
+      rules: [
+        { userAgent: ["a", "b"], allow: ["/"], disallow: ["/private"] },
+        { userAgent: ["c"], disallow: ["/"] },
+      ],
+      sitemap: ["https://example.com/s.xml"],
+    });
+    expect(() => assertRobotsWhileHidden(text.replace("Sitemap: https://example.com/s.xml", ""))).not.toThrow();
+    expect(parseRobotsTxt("")).toEqual({ rules: [], sitemap: [] });
   });
 
   it("sitemap and llms.txt: fail when anything is listed", async () => {

@@ -308,23 +308,78 @@ export async function assertNoIndexableRoutes(options: AssertRoutesOptions): Pro
   return routes;
 }
 
-interface RobotsRule {
+export interface RobotsRule {
   userAgent?: string | string[];
   allow?: string | string[];
   disallow?: string | string[];
 }
 
+/** robots.txt as an object: the shape `app/robots.ts` returns, and what `parseRobotsTxt` gives. */
+export interface RobotsObject {
+  rules: RobotsRule | RobotsRule[];
+  sitemap?: string | string[];
+}
+
 const list = (value: string | string[] | undefined): string[] => (value === undefined ? [] : [value].flat());
+
+/**
+ * Reads robots.txt text into the shape `app/robots.ts` returns, so a static `public/robots.txt` or a
+ * route handler's output can be checked too. Follows RFC 9309 (https://www.rfc-editor.org/rfc/rfc9309.html):
+ * a group is one or more `User-agent` lines and the rules after them, up to the next `User-agent`
+ * line that follows a rule. `#` starts a comment, blank lines are skipped and field names are
+ * case-insensitive. `Allow` and `Disallow` before any `User-agent` belong to no group and are
+ * dropped. `Sitemap` lines are collected wherever they are and do not end a group. Other fields,
+ * such as `Crawl-delay`, are ignored.
+ */
+export function parseRobotsTxt(text: string): { rules: RobotsRule[]; sitemap: string[] } {
+  const rules: { userAgent: string[]; allow: string[]; disallow: string[] }[] = [];
+  const sitemap: string[] = [];
+  let current: (typeof rules)[number] | undefined;
+  let hasRules = false;
+  for (const raw of text.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/)) {
+    const hash = raw.indexOf("#");
+    const line = (hash === -1 ? raw : raw.slice(0, hash)).trim();
+    const colon = line.indexOf(":");
+    if (!line || colon === -1) continue;
+    const field = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (field === "user-agent") {
+      if (!current || hasRules) {
+        current = { userAgent: [], allow: [], disallow: [] };
+        rules.push(current);
+        hasRules = false;
+      }
+      if (value) current.userAgent.push(value);
+    } else if (field === "allow" || field === "disallow") {
+      if (!current) continue;
+      hasRules = true;
+      // An empty Disallow allows everything, so it adds nothing to check.
+      if (value) current[field].push(value);
+    } else if (field === "sitemap") {
+      if (value) sitemap.push(value);
+    }
+  }
+  return {
+    rules: rules.map((group) => ({
+      userAgent: group.userAgent,
+      ...(group.allow.length ? { allow: group.allow } : {}),
+      ...(group.disallow.length ? { disallow: group.disallow } : {}),
+    })),
+    sitemap,
+  };
+}
 
 /**
  * Fails if robots.txt names a sitemap, or stops the wildcard or a classic search crawler from
  * fetching the site. While a site is hidden, crawlers must be able to fetch pages to read `noindex`.
+ * Takes the object from `app/robots.ts` or the text of a robots.txt file.
  */
-export function assertRobotsWhileHidden(robots: { rules: RobotsRule | RobotsRule[]; sitemap?: string | string[] }): void {
+export function assertRobotsWhileHidden(robots: RobotsObject | string): void {
+  const parsed = typeof robots === "string" ? parseRobotsTxt(robots) : robots;
   const problems: string[] = [];
-  if (list(robots.sitemap).length) problems.push(`robots.txt names a sitemap (${list(robots.sitemap).join(", ")})`);
+  if (list(parsed.sitemap).length) problems.push(`robots.txt names a sitemap (${list(parsed.sitemap).join(", ")})`);
   const search = new Set<string>(SEARCH_CRAWLERS.map((name) => name.toLowerCase()));
-  for (const rule of [robots.rules].flat()) {
+  for (const rule of [parsed.rules].flat()) {
     const agents = list(rule.userAgent ?? "*");
     const matters = agents.filter((agent) => agent === "*" || search.has(agent.toLowerCase()));
     if (matters.length && list(rule.disallow).some((value) => value === "/" || value === "/*")) {
