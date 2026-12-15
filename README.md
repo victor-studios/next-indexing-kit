@@ -42,6 +42,8 @@ No runtime dependencies. `next` is a peer dependency, used for its types.
 npm install @victor-studios/next-indexing-kit
 ```
 
+The package is not published to npm yet, so that command will not work today. Until it is, clone the repo, run `npm ci && npm run build`, and install the folder: `npm install /path/to/next-indexing-kit`.
+
 Needs Node 20.12 or newer and Next.js with the App Router. The example app and the test suite run on Next.js 16; the peer range allows 14 and later, but 14 and 15 are not covered by CI yet.
 
 ## Quick start
@@ -216,7 +218,7 @@ For the same reason `disallow: ["/"]` throws. To hide the site, set `indexable: 
 
 ### Sitemaps that only say true things
 
-- **`<lastmod>` is written only for a real date.** `"2026-03-09"`, an ISO date-time with a time zone, a `Date`, or milliseconds. An empty value, a day that does not exist (`2026-02-30`), zero, or a moment more than a day in the future is left out. There is no fallback to the build time: a sitemap that stamps every URL with "now" on each deploy teaches search engines to ignore its dates.
+- **`<lastmod>` is written only for a real date.** `"2026-03-09"`, an ISO date-time with a time zone, a `Date`, or milliseconds. An empty value, a day that does not exist (`2026-02-30`), zero, a number that looks like Unix seconds (before 1973 when read as milliseconds), or a moment more than a day in the future is left out. There is no fallback to the build time: a sitemap that stamps every URL with "now" on each deploy teaches search engines to ignore its dates.
 - **Sharded by page type**, 5,000 URLs per file by default (the protocol's limit is 50,000). `/sitemap.xml` is an index; shards are `/sitemaps/blog-1.xml`, `/sitemaps/blog-2.xml`. One slow or broken page type does not take the others down with it, and Search Console reports coverage per shard.
 - **A shard's `<lastmod>` in the index** is the newest real date among its pages.
 - **Stable.** Pages are sorted by path inside a type, so a shard's contents do not shuffle between builds.
@@ -388,4 +390,4 @@ Bug reports and focused pull requests are welcome. See [CONTRIBUTING.md](CONTRIB
 
 ---
 
-Built by [Victor Studios](https://vstd.io). Extracted from the indexing layer of our own content sites ([Earndex](https://earndex.blog), [Studydex](https://studydex.blog) and [Energydex](https://energydex.blog)), which stay hidden behind this switch until their launch day.
+Built by [Victor Studios](https://vstd.io). Extracted from the indexing layer of our own content sites.

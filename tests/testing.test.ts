@@ -238,3 +238,21 @@ describe("the other locks", () => {
     }
   });
 });
+
+describe("review fixes: hidden-site checks", () => {
+  it("assertLlmsTxtEmpty sees relative links too", () => {
+    expect(() => assertLlmsTxtEmpty("- [A](about)")).toThrow(/1 link/);
+    expect(() => assertLlmsTxtEmpty("- [A](./about)")).toThrow(/1 link/);
+    expect(() => assertLlmsTxtEmpty("- [A](../about)")).toThrow(/1 link/);
+    expect(() => assertLlmsTxtEmpty("# Name\n\n> Summary with (brackets) and [text] only.")).not.toThrow();
+  });
+
+  it("assertNoindexHeader ignores a rule that applies only when a condition holds", () => {
+    const headers = [{ key: "X-Robots-Tag", value: "noindex" }];
+    expect(() => assertNoindexHeader([{ source: "/:path*", has: [{ type: "header", key: "x-preview" }], headers }])).toThrow(
+      IndexingLockError,
+    );
+    expect(() => assertNoindexHeader([{ source: "/:path*", missing: [{ type: "cookie", key: "a" }], headers }])).toThrow(IndexingLockError);
+    expect(() => assertNoindexHeader([{ source: "/:path*", has: [], headers }])).not.toThrow();
+  });
+});

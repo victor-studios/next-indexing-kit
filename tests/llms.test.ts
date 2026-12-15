@@ -80,3 +80,10 @@ describe("llmsTxt", () => {
     expect(() => llmsTxt({ ...site, origin: "example.com", pages: [] })).toThrow(/origin/);
   });
 });
+
+describe("llmsTxt links", () => {
+  it("keeps a link whole when the path has parentheses", () => {
+    const text = llmsTxt({ ...site, pages: [{ path: "/guide/tips-(2026)", title: "Tips" }] });
+    expect(text).toContain("- [Tips](https://example.com/guide/tips-%282026%29)");
+  });
+});

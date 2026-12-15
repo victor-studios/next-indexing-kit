@@ -276,16 +276,27 @@ export function assertSitemapEmpty(xml: string, label = "the sitemap"): void {
 
 /** Fails if an llms.txt file links to anything. */
 export function assertLlmsTxtEmpty(text: string, label = "llms.txt"): void {
-  const count = (text.match(/\]\(\s*(?:https?:)?\/[^)]*\)|https?:\/\/\S+/g) ?? []).length;
+  // Any inline link with a destination (absolute, root-relative or relative), or a bare http(s) URL.
+  const count = (text.match(/\]\(\s*[^)\s][^)]*\)|https?:\/\/\S+/g) ?? []).length;
   if (count) throw new IndexingLockError("The site is meant to be hidden from search, but:", [`${label} has ${count} link(s)`]);
 }
 
 /** Fails unless the `headers()` result of next.config sends `X-Robots-Tag` with `noindex` on every path. */
 export function assertNoindexHeader(
-  rules: readonly { source: string; headers: readonly { key: string; value: string }[] }[] | undefined,
+  rules:
+    | readonly {
+        source: string;
+        headers: readonly { key: string; value: string }[];
+        /** Next.js conditions. A rule that only applies when one holds does not cover every path. */
+        has?: readonly unknown[];
+        missing?: readonly unknown[];
+      }[]
+    | undefined,
 ): void {
   const ok = (rules ?? []).some(
     (rule) =>
+      !rule.has?.length &&
+      !rule.missing?.length &&
       (rule.source === "/:path*" || rule.source === "/(.*)") &&
       rule.headers.some((header) => header.key.toLowerCase() === "x-robots-tag" && /\b(?:noindex|none)\b/i.test(header.value)),
   );
