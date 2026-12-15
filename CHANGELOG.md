@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Changed
 
 - Installing from GitHub (`npm install github:victor-studios/next-indexing-kit`) now builds the package through a `prepare` script, so the install is no longer empty.
