@@ -7,6 +7,8 @@ import {
   assertNoindexHeader,
   assertRobotsWhileHidden,
   assertSitemapEmpty,
+  parseRobotsTxt,
+  type RobotsObject,
 } from "./testing.js";
 
 type MaybePromise<T> = T | Promise<T>;
@@ -20,8 +22,12 @@ export interface IndexingLockOptions extends AssertRoutesOptions {
    * request that flips the switch, so opening the site always shows up as a test change in review.
    */
   expectIndexable: boolean;
-  /** Your `app/robots.ts` default export. Default: `indexing.robots`. */
-  robots?: () => MaybePromise<Parameters<typeof assertRobotsWhileHidden>[0]>;
+  /**
+   * Your `app/robots.ts` default export, or a function that returns the robots.txt text or a
+   * `Response` with it (a route handler's `GET`, or a static `public/robots.txt` read from disk).
+   * Default: `indexing.robots`.
+   */
+  robots?: () => MaybePromise<RobotsObject | Response | string>;
   /** Your sitemap index handler: `() => GET()` from `app/sitemap.xml/route.ts`. */
   sitemapIndex?: TextSource;
   /** Your llms.txt handler: `() => GET()` from `app/llms.txt/route.ts`. */
@@ -35,6 +41,13 @@ export interface IndexingLockOptions extends AssertRoutesOptions {
 async function textOf(source: TextSource): Promise<string> {
   const value = await source();
   return typeof value === "string" ? value : value.text();
+}
+
+async function robotsOf(options: IndexingLockOptions): Promise<RobotsObject> {
+  const value = await (options.robots ?? options.indexing.robots)();
+  if (typeof value === "string") return parseRobotsTxt(value);
+  if (value instanceof Response) return parseRobotsTxt(await value.text());
+  return value;
 }
 
 /**
@@ -66,7 +79,7 @@ export function describeIndexingLock(options: IndexingLockOptions): void {
       });
 
       it("robots.txt allows crawling, so noindex can be read, and names no sitemap", async () => {
-        assertRobotsWhileHidden(await (options.robots ?? indexing.robots)());
+        assertRobotsWhileHidden(await robotsOf(options));
       });
 
       it("every response carries X-Robots-Tag: noindex", async () => {
@@ -84,7 +97,7 @@ export function describeIndexingLock(options: IndexingLockOptions): void {
 
     describe.runIf(indexing.indexable)("now the site is open", () => {
       it("robots.txt names the sitemap and the noindex header is gone", async () => {
-        const robots = await (options.robots ?? indexing.robots)();
+        const robots = await robotsOf(options);
         expect([robots.sitemap].flat().filter(Boolean).length, "robots.txt should name the sitemap").toBeGreaterThan(0);
         const rules = (await (options.headers ?? indexing.headers)()) ?? [];
         // A noindex header on part of the site (an API, an admin area) is fine. One on every path is the lock left on.

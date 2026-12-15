@@ -44,7 +44,11 @@ npm install @victor-studios/next-indexing-kit
 
 The package is not published to npm yet, so that command will not work today. Until it is, clone the repo, run `npm ci && npm run build`, and install the folder: `npm install /path/to/next-indexing-kit`.
 
-Needs Node 20.12 or newer and Next.js with the App Router. The example app and the test suite run on Next.js 16; the peer range allows 14 and later, but 14 and 15 are not covered by CI yet.
+Needs Node 20.12 or newer and Next.js 14 or later with the App Router. The package's own test suite runs on Next.js 16. CI also builds the example app and runs its indexing lock and HTTP checks on Next.js 14.0.0, the newest 14.x, the newest 15.x and 16, all on Node 24. What the older versions need:
+
+- **Next.js 15 and earlier:** the www redirect lives in `middleware.ts` with `export function middleware`, not `proxy.ts`.
+- **Next.js 14:** `next.config.ts` is not supported; use `next.config.mjs` (or `.js`). Pass `paramsAsPromise: false` to `describeIndexingLock`, because 14 passes `params` as a plain object. Pages that `await params` still work there.
+- **Next.js 15:** run `next build` from the app's own directory. With `next build some/dir` from elsewhere, 15 resolved the relative imports of `next.config.ts` against the working directory in our CI.
 
 ## Quick start
 
@@ -222,7 +226,26 @@ For the same reason `disallow: ["/"]` throws. To hide the site, set `indexable: 
 - **Sharded by page type**, 5,000 URLs per file by default (the protocol's limit is 50,000). `/sitemap.xml` is an index; shards are `/sitemaps/blog-1.xml`, `/sitemaps/blog-2.xml`. One slow or broken page type does not take the others down with it, and Search Console reports coverage per shard.
 - **A shard's `<lastmod>` in the index** is the newest real date among its pages.
 - **Stable.** Pages are sorted by path inside a type, so a shard's contents do not shuffle between builds.
-- **Clean.** Paginated URLs (`/blog/page/2`, `?page=2`), paths with `//`, and duplicates are dropped. Trailing slashes are trimmed. Only `<loc>` and `<lastmod>` are written, no `priority` or `changefreq`.
+- **Clean.** Paginated URLs (`/blog/page/2`, `?page=2`), paths with `//`, and duplicates are dropped. Trailing slashes are trimmed. Only `<loc>`, `<lastmod>` and hreflang alternates are written, no `priority` or `changefreq`.
+
+### hreflang alternates
+
+A page with translated versions can list them with `alternates`, a language code to path:
+
+```ts
+const about = { en: "/en/about", de: "/de/about", "x-default": "/about" };
+const pages = [
+  { path: "/en/about", alternates: about },
+  { path: "/de/about", alternates: about },
+];
+```
+
+Each of those `<url>` entries then gets one `<xhtml:link rel="alternate" hreflang="..." href="..."/>` per language, with absolute URLs on your origin, and the shard's `<urlset>` declares `xmlns:xhtml="http://www.w3.org/1999/xhtml"`. This is the sitemap format in Google's [localized versions guide](https://developers.google.com/search/docs/specialty/international/localized-versions), which builds on the [sitemaps.org protocol](https://www.sitemaps.org/protocol.html)'s namespace extensions.
+
+- List every version under each version, the page itself included, as Google asks. The kit does not add the page's own language for you; it cannot know it.
+- Language codes are `en`, `en-GB`, `zh-Hant`, `zh-Hans-US` or `x-default`. Anything else throws.
+- Alternate paths go through the same cleaning as `path`: one that would be dropped from the sitemap (pagination, `//`, a full URL) is skipped.
+- A shard with no alternates is written exactly as before, without the `xhtml` namespace.
 
 ### Large sites: shards from a database
 
@@ -309,7 +332,7 @@ It redirects only the site's own `www.` host, and always builds the target from 
 | `minRoutes` | Fail unless at least this many URLs were checked |
 | `params` | Params for dynamic routes without `generateStaticParams`: `{ "/shop/[id]": [{ id: "1" }] }` |
 | `skip` | Route patterns to leave out |
-| `robots`, `sitemapIndex`, `llmsTxt`, `headers` | Your real handlers, so the test checks what you serve and not only what the kit would produce |
+| `robots`, `sitemapIndex`, `llmsTxt`, `headers` | Your real handlers, so the test checks what you serve and not only what the kit would produce. `robots` may return the `app/robots.ts` object, the robots.txt text, or a `Response` |
 | `paramsAsPromise` | `false` for Next.js 14, where `params` is a plain object |
 
 While hidden it checks: no route is indexable; robots.txt allows crawling and names no sitemap; `X-Robots-Tag: noindex` is sent on every path; the sitemap index lists nothing; llms.txt links to nothing. Once open it checks that robots.txt names the sitemap and the site-wide noindex header is gone.
@@ -326,6 +349,21 @@ IndexingLockError: The site is meant to be hidden from search, but:
 A route that cannot be checked is a failure, not a pass.
 
 Not using vitest? `@victor-studios/next-indexing-kit/testing` has the same checks as plain functions that throw: `assertNoIndexableRoutes`, `assertRobotsWhileHidden`, `assertSitemapEmpty`, `assertLlmsTxtEmpty`, `assertNoindexHeader`, plus `checkRoutes` and `isIndexable` if you want the raw results.
+
+### A robots.txt file instead of `app/robots.ts`
+
+If robots.txt is a static file in `public/` or comes from a route handler, pass its text. `assertRobotsWhileHidden` accepts a string, and `parseRobotsTxt(text)` gives the same shape `app/robots.ts` returns:
+
+```ts
+import { readFileSync } from "node:fs";
+
+describeIndexingLock({
+  // ...
+  robots: () => readFileSync(path.join(import.meta.dirname, "..", "public", "robots.txt"), "utf8"),
+});
+```
+
+Groups are read as [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) defines them: one or more `User-agent` lines and the rules after them. Comments, blank lines and fields other than `User-agent`, `Allow`, `Disallow` and `Sitemap` are ignored, and field names are case-insensitive.
 
 ### What the route check does and does not see
 
@@ -374,9 +412,9 @@ next-sitemap facts are from its README as of December 2026. The Next.js column i
 ## Limits
 
 - **App Router only.**
-- **Tested on Next.js 16.** The peer range allows 14 and later; 14 and 15 are not in CI.
+- **Tested on Next.js 14, 15 and 16.** CI covers 14.0.0, the newest 14.x and 15.x, and 16; minor versions in between are not tested one by one. See [Install](#install) for what 14 and 15 need.
 - **You supply the page list.** The kit does not discover routes for the sitemap.
-- **No image, video or news sitemap extensions, and no `hreflang` alternates.**
+- **No image, video or news sitemap extensions.** hreflang alternates are supported.
 - **The route check reads metadata, it does not render.** See [what it does and does not see](#what-the-route-check-does-and-does-not-see).
 - **`noindex` is not access control.** A hidden site is still public to anyone with the URL. Put a staging site behind authentication if its content is private.
 

@@ -9,6 +9,13 @@ export interface SitemapPage {
   type?: string;
   /** When the page's content last changed. Left out of the sitemap unless it is a real date. */
   lastModified?: LastModified;
+  /**
+   * Language versions of this page, for hreflang: language code to path, such as
+   * `{ en: "/en/about", de: "/de/about", "x-default": "/about" }`. Include the page's own language:
+   * Google asks for every version, the page itself too, under each `<url>`.
+   * https://developers.google.com/search/docs/specialty/international/localized-versions
+   */
+  alternates?: Readonly<Record<string, string>>;
 }
 
 export interface Shard {
@@ -69,7 +76,9 @@ export function pagesForSitemap(pages: readonly SitemapPage[], now: Date = new D
     const path = sitemapPath(page.path);
     if (!path || seen.has(path)) continue;
     seen.add(path);
-    kept.push({ path, type: checkType(page.type ?? DEFAULT_SHARD_TYPE), lastModified: realLastmod(page.lastModified, now) });
+    const item: SitemapPage = { path, type: checkType(page.type ?? DEFAULT_SHARD_TYPE), lastModified: realLastmod(page.lastModified, now) };
+    if (page.alternates) item.alternates = page.alternates;
+    kept.push(item);
   }
   return kept;
 }
@@ -149,6 +158,30 @@ export interface SitemapXmlOptions {
 
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>';
 const NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9";
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+/**
+ * An hreflang value as Google reads it: a language (ISO 639-1), optionally a script (ISO 15924)
+ * and a region (ISO 3166-1 alpha-2), or `x-default`.
+ * https://developers.google.com/search/docs/specialty/international/localized-versions
+ */
+const HREFLANG = /^(?:x-default|[a-z]{2}(?:-[a-z]{4})?(?:-[a-z]{2})?)$/i;
+
+/** `<xhtml:link>` lines for a page's language versions. Paths that `sitemapPath` rejects are skipped. */
+function alternateLinks(page: SitemapPage, root: string): string[] {
+  if (!page.alternates) return [];
+  const links: string[] = [];
+  for (const [lang, path] of Object.entries(page.alternates)) {
+    if (!HREFLANG.test(lang)) {
+      throw new Error(
+        `next-indexing-kit: hreflang ${JSON.stringify(lang)} must be a language code such as "en", "en-GB", "zh-Hant" or "x-default"`,
+      );
+    }
+    const safe = sitemapPath(path);
+    if (!safe) continue;
+    links.push(`<xhtml:link rel="alternate" hreflang="${escapeXml(lang)}" href="${escapeXml(`${root}${safe}`)}"/>`);
+  }
+  return links;
+}
 
 function basePath(path: string | undefined): string {
   const value = (path ?? DEFAULT_SITEMAPS_PATH).replace(/\/+$/, "");
@@ -175,17 +208,24 @@ export function sitemapIndexXml(entries: readonly IndexEntry[], origin: string, 
   return `${XML_HEAD}\n<sitemapindex xmlns="${NAMESPACE}">\n${items.join("\n")}${items.length ? "\n" : ""}</sitemapindex>\n`;
 }
 
-/** One sitemap file. Only `<loc>` and, when it is real, `<lastmod>`: no priority or changefreq. */
+/**
+ * One sitemap file. Only `<loc>`, `<lastmod>` when it is real, and `<xhtml:link>` hreflang
+ * alternates when a page has them: no priority or changefreq.
+ */
 export function shardXml(pages: readonly SitemapPage[], origin: string, options: Pick<SitemapXmlOptions, "now"> = {}): string {
   const root = normalizeOrigin(origin);
   const now = options.now ?? new Date();
   if (pages.length > MAX_SHARD_SIZE)
     throw new Error(`next-indexing-kit: a sitemap file holds at most ${MAX_SHARD_SIZE} URLs (got ${pages.length})`);
+  let hasAlternates = false;
   const items = pages.flatMap((page) => {
     const path = sitemapPath(page.path);
     if (!path) return [];
     const lastmod = realLastmod(page.lastModified, now);
-    return [`  <url><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`];
+    const links = alternateLinks(page, root);
+    if (links.length) hasAlternates = true;
+    return [`  <url><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}${links.join("")}</url>`];
   });
-  return `${XML_HEAD}\n<urlset xmlns="${NAMESPACE}">\n${items.join("\n")}${items.length ? "\n" : ""}</urlset>\n`;
+  const namespaces = hasAlternates ? `xmlns="${NAMESPACE}" xmlns:xhtml="${XHTML_NAMESPACE}"` : `xmlns="${NAMESPACE}"`;
+  return `${XML_HEAD}\n<urlset ${namespaces}>\n${items.join("\n")}${items.length ? "\n" : ""}</urlset>\n`;
 }

@@ -202,3 +202,59 @@ describe("XML", () => {
     expect(() => shardXml(tooMany, origin)).toThrow(/at most 50000/);
   });
 });
+
+describe("hreflang alternates", () => {
+  const alternates = { en: "/en/about", de: "/de/about/", "x-default": "/about" };
+
+  it("writes one xhtml:link per language with absolute URLs and adds the xhtml namespace", () => {
+    const xml = shardXml([{ path: "/en/about", alternates }, { path: "/de/about", alternates }, { path: "/contact" }], origin, { now });
+    const links =
+      '<xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/about"/>' +
+      '<xhtml:link rel="alternate" hreflang="de" href="https://example.com/de/about"/>' +
+      '<xhtml:link rel="alternate" hreflang="x-default" href="https://example.com/about"/>';
+    expect(xml).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
+        `  <url><loc>https://example.com/en/about</loc>${links}</url>\n` +
+        `  <url><loc>https://example.com/de/about</loc>${links}</url>\n` +
+        "  <url><loc>https://example.com/contact</loc></url>\n" +
+        "</urlset>\n",
+    );
+  });
+
+  it("skips alternate paths that sitemapPath rejects, and escapes URLs", () => {
+    const xml = shardXml(
+      [{ path: "/en", alternates: { en: "/en?a=1&b=2", fr: "https://other.example/fr", es: "/es/page/2", "pt-BR": "/pt-br" } }],
+      origin,
+      { now },
+    );
+    expect(xml).toContain('hreflang="en" href="https://example.com/en?a=1&amp;b=2"');
+    expect(xml).toContain('hreflang="pt-BR" href="https://example.com/pt-br"');
+    expect(xml).not.toContain("other.example");
+    expect(xml).not.toContain('hreflang="es"');
+  });
+
+  it("leaves the namespace out when no alternate survives", () => {
+    const xml = shardXml(
+      [
+        { path: "/a", alternates: { en: "//evil.example/a" } },
+        { path: "/b", alternates: {} },
+      ],
+      origin,
+      { now },
+    );
+    expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(xml).not.toContain("xhtml");
+  });
+
+  it("refuses a value that is not a language code", () => {
+    expect(() => shardXml([{ path: "/a", alternates: { english: "/a" } }], origin)).toThrow(/hreflang "english"/);
+    expect(() => shardXml([{ path: "/a", alternates: { "zh-Hant-TW": "/a" } }], origin)).not.toThrow();
+  });
+
+  it("keeps alternates through pagesForSitemap and buildShards", () => {
+    const [shard] = buildShards([{ path: "/en/about/", alternates }], 10, now);
+    expect(shard?.pages[0]?.alternates).toEqual(alternates);
+    expect(pagesForSitemap([{ path: "/x" }], now)[0]).not.toHaveProperty("alternates");
+  });
+});

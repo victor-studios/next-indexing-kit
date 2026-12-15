@@ -21,3 +21,29 @@ describeIndexingLock({
 // And against an open site: only the switch check and the open-site check run.
 const open = createIndexing({ indexable: true, origin: "https://example.com" });
 describeIndexingLock({ name: "indexing lock (open site)", indexing: open, expectIndexable: true, appDir, importModule });
+
+// A site that serves robots.txt as text, from a route handler or a static file.
+describeIndexingLock({
+  name: "indexing lock (robots.txt as text)",
+  indexing,
+  expectIndexable: SITE_INDEXABLE,
+  appDir,
+  importModule,
+  robots: () => "User-agent: *\nAllow: /\nDisallow: /api/\n",
+});
+describeIndexingLock({
+  name: "indexing lock (robots.txt as a Response)",
+  indexing,
+  expectIndexable: SITE_INDEXABLE,
+  appDir,
+  importModule,
+  robots: () => new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain" } }),
+});
+describeIndexingLock({
+  name: "indexing lock (open site, robots.txt as text)",
+  indexing: open,
+  expectIndexable: true,
+  appDir,
+  importModule,
+  robots: () => "User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap.xml\n",
+});

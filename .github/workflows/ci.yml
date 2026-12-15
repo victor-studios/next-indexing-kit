@@ -33,8 +33,21 @@ jobs:
       - run: npm pack --dry-run
 
   example:
-    name: Build the example app with Next.js
+    name: Build the example app with Next.js ${{ matrix.next }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The lowest version the peer range allows, the newest 14 and 15, and the version in package.json.
+          - next: "14.0.0"
+            react: "18"
+          - next: "14"
+            react: "18"
+          - next: "15"
+            react: "19"
+          - next: "16"
+            react: "19"
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -44,11 +57,40 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
-      - run: npx next build examples/basic
-      - name: The hidden site sends noindex and lists nothing
+      - name: Install Next.js ${{ matrix.next }} and React ${{ matrix.react }}
+        if: matrix.next != '16'
+        run: npm install --no-save next@${{ matrix.next }} react@${{ matrix.react }} react-dom@${{ matrix.react }}
+      - name: Use middleware.ts (Next.js 15 and earlier have no proxy.ts)
+        if: matrix.next != '16'
+        working-directory: examples/basic
         run: |
-          npx next start examples/basic -p 4731 &
+          git mv proxy.ts middleware.ts
+          sed -i 's/export function proxy(/export function middleware(/' middleware.ts
+      - name: Use next.config.mjs (Next.js 14 does not read next.config.ts)
+        if: startsWith(matrix.next, '14')
+        working-directory: examples/basic
+        run: |
+          cat > next.config.mjs <<'JS'
+          import { createIndexing } from "@victor-studios/next-indexing-kit";
+
+          // Same options as lib/indexing.ts, which a .mjs config cannot import.
+          const indexing = createIndexing({ indexable: false, origin: "https://example.com", ai: "block-training", disallow: ["/api/"] });
+
+          export default { headers: async () => [...indexing.headers()] };
+          JS
+      - run: npx next --version
+      - run: npm run build
+      - name: The example's indexing lock passes
+        run: npx vitest run examples/basic
+      # Built from its own directory: Next.js 15 resolves relative imports in next.config.ts against
+      # the working directory, so `next build examples/basic` from the repo root loads the wrong file.
+      - name: Build the example
+        working-directory: examples/basic
+        run: npx next build
+      - name: The hidden site sends noindex and lists nothing
+        working-directory: examples/basic
+        run: |
+          npx next start -p 4731 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:4731/robots.txt >/dev/null && break; sleep 1; done
           curl -sI http://127.0.0.1:4731/ | grep -i "x-robots-tag: noindex, nofollow"
           curl -s http://127.0.0.1:4731/blog/first-post | grep -q '<meta name="robots" content="noindex, nofollow"/>'

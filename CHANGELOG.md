@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- hreflang alternates in sitemap shards: `SitemapPage.alternates` (language code to path) writes one `<xhtml:link rel="alternate">` per language and adds the `xhtml` namespace. Shards without alternates are unchanged.
+- `parseRobotsTxt(text)` in `next-indexing-kit/testing`. `assertRobotsWhileHidden` accepts robots.txt text, and the `robots` option of `describeIndexingLock` may return text or a `Response`.
+- CI builds and checks the example app on Next.js 14.0.0, the newest 14 and 15 releases, and 16.
+
 ### Fixed
 
 - `assertLlmsTxtEmpty` missed relative links such as `[A](about)` and `[A](./about)`.
