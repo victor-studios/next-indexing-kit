@@ -65,3 +65,10 @@ describe("latestLastmod", () => {
     expect(latestLastmod([], now)).toBeUndefined();
   });
 });
+
+describe("realLastmod and seconds", () => {
+  it("drops a number that is really a Unix time in seconds", () => {
+    expect(realLastmod(1_767_000_000, now)).toBeUndefined();
+    expect(realLastmod(1_767_000_000_000, now)).toBe("2025-12-29T09:20:00.000Z");
+  });
+});

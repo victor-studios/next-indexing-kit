@@ -66,7 +66,7 @@ export function llmsTxt(input: LlmsInput): string {
 
   const link = (title: string, path: string, note: string | undefined): string => {
     const text = note ? oneLine(note) : "";
-    return `- [${linkText(title)}](${origin}${path})${text ? `: ${text}` : ""}`;
+    return `- [${linkText(title)}](${origin}${path.replace(/\(/g, "%28").replace(/\)/g, "%29")})${text ? `: ${text}` : ""}`;
   };
 
   const hubs = (input.hubs ?? []).filter((hub) => seen.has(sitemapPath(hub.path) ?? ""));

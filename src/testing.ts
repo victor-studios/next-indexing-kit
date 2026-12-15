@@ -131,6 +131,61 @@ function layoutFiles(pageFile: string, appDir: string): string[] {
   return files;
 }
 
+/** Names of the dynamic segments a URL needs a value for. `[[...x]]` is optional and is left out. */
+function requiredKeys(route: string): string[] {
+  return [...route.matchAll(/\[(?!\[)(?:\.\.\.)?([^\]]+)\](?!\])/g)].map((match) => match[1] as string);
+}
+
+/**
+ * Param sets for a dynamic route, as Next.js builds them: the generateStaticParams of the outermost
+ * dynamic segment runs first, then the next one is called once per parent params object with those
+ * params, and each result is merged over its parent. A segment's function may sit in its layout or
+ * in its page. Returns "none" when no segment has one.
+ */
+async function nestedParams(
+  pageFile: string,
+  appDir: string,
+  pageModule: RouteModule,
+  load: (file: string) => Promise<RouteModule>,
+): Promise<RouteParams[] | "none"> {
+  const root = path.resolve(appDir);
+  const pageDir = path.dirname(pageFile);
+  const dirs: string[] = [];
+  for (let dir = pageDir; ; dir = path.dirname(dir)) {
+    dirs.unshift(dir);
+    if (path.resolve(dir) === root || path.dirname(dir) === dir) break;
+  }
+  let sets: RouteParams[] = [{}];
+  let any = false;
+  for (const dir of dirs) {
+    if (!/^\[.+\]$/.test(path.basename(dir))) continue;
+    let fn: RouteModule["generateStaticParams"];
+    for (const ext of EXTENSIONS) {
+      const layout = path.join(dir, `layout.${ext}`);
+      if (existsSync(layout)) {
+        fn ??= (await load(layout)).generateStaticParams;
+        break;
+      }
+    }
+    if (dir === pageDir) fn = pageModule.generateStaticParams ?? fn;
+    else {
+      for (const ext of EXTENSIONS) {
+        const page = path.join(dir, `page.${ext}`);
+        if (!fn && existsSync(page)) fn = (await load(page)).generateStaticParams;
+      }
+    }
+    if (typeof fn !== "function") continue;
+    any = true;
+    const next: RouteParams[] = [];
+    for (const parent of sets) {
+      const results = ((await fn({ params: parent })) ?? []) as RouteParams[];
+      for (const result of results) next.push({ ...parent, ...result });
+    }
+    sets = next;
+  }
+  return any ? sets : "none";
+}
+
 /**
  * Work out the robots value of every page: each static route once, each dynamic route once per
  * set of params. A page without its own robots value takes the nearest layout's, as Next.js does.
@@ -167,14 +222,25 @@ export async function checkRoutes(options: CheckRoutesOptions): Promise<{ routes
     if (route.includes("[")) {
       const given = options.params?.[route];
       if (given) paramSets = given;
-      else if (typeof mod.generateStaticParams === "function")
-        paramSets = ((await mod.generateStaticParams({ params: {} })) ?? []) as RouteParams[];
       else {
-        unchecked.push({ route, file, reason: "dynamic route without generateStaticParams: pass params for it, or list it in skip" });
-        continue;
+        const built = await nestedParams(file, appDir, mod, load);
+        if (built === "none") {
+          unchecked.push({ route, file, reason: "dynamic route without generateStaticParams: pass params for it, or list it in skip" });
+          continue;
+        }
+        paramSets = built;
       }
       if (paramSets.length === 0) {
         unchecked.push({ route, file, reason: "no params to check: generateStaticParams returned nothing" });
+        continue;
+      }
+      const missing = requiredKeys(route).filter((key) => paramSets.some((params) => params[key] === undefined));
+      if (missing.length) {
+        unchecked.push({
+          route,
+          file,
+          reason: `no value for ${missing.map((key) => `[${key}]`).join(", ")}: add generateStaticParams for it, pass params, or list the route in skip`,
+        });
         continue;
       }
     }
@@ -276,16 +342,27 @@ export function assertSitemapEmpty(xml: string, label = "the sitemap"): void {
 
 /** Fails if an llms.txt file links to anything. */
 export function assertLlmsTxtEmpty(text: string, label = "llms.txt"): void {
-  const count = (text.match(/\]\(\s*(?:https?:)?\/[^)]*\)|https?:\/\/\S+/g) ?? []).length;
+  // Any inline link with a destination (absolute, root-relative or relative), or a bare http(s) URL.
+  const count = (text.match(/\]\(\s*[^)\s][^)]*\)|https?:\/\/\S+/g) ?? []).length;
   if (count) throw new IndexingLockError("The site is meant to be hidden from search, but:", [`${label} has ${count} link(s)`]);
 }
 
 /** Fails unless the `headers()` result of next.config sends `X-Robots-Tag` with `noindex` on every path. */
 export function assertNoindexHeader(
-  rules: readonly { source: string; headers: readonly { key: string; value: string }[] }[] | undefined,
+  rules:
+    | readonly {
+        source: string;
+        headers: readonly { key: string; value: string }[];
+        /** Next.js conditions. A rule that only applies when one holds does not cover every path. */
+        has?: readonly unknown[];
+        missing?: readonly unknown[];
+      }[]
+    | undefined,
 ): void {
   const ok = (rules ?? []).some(
     (rule) =>
+      !rule.has?.length &&
+      !rule.missing?.length &&
       (rule.source === "/:path*" || rule.source === "/(.*)") &&
       rule.headers.some((header) => header.key.toLowerCase() === "x-robots-tag" && /\b(?:noindex|none)\b/i.test(header.value)),
   );

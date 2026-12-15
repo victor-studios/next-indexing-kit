@@ -238,3 +238,57 @@ describe("the other locks", () => {
     }
   });
 });
+
+describe("review fixes: hidden-site checks", () => {
+  it("assertLlmsTxtEmpty sees relative links too", () => {
+    expect(() => assertLlmsTxtEmpty("- [A](about)")).toThrow(/1 link/);
+    expect(() => assertLlmsTxtEmpty("- [A](./about)")).toThrow(/1 link/);
+    expect(() => assertLlmsTxtEmpty("- [A](../about)")).toThrow(/1 link/);
+    expect(() => assertLlmsTxtEmpty("# Name\n\n> Summary with (brackets) and [text] only.")).not.toThrow();
+  });
+
+  it("assertNoindexHeader ignores a rule that applies only when a condition holds", () => {
+    const headers = [{ key: "X-Robots-Tag", value: "noindex" }];
+    expect(() => assertNoindexHeader([{ source: "/:path*", has: [{ type: "header", key: "x-preview" }], headers }])).toThrow(
+      IndexingLockError,
+    );
+    expect(() => assertNoindexHeader([{ source: "/:path*", missing: [{ type: "cookie", key: "a" }], headers }])).toThrow(IndexingLockError);
+    expect(() => assertNoindexHeader([{ source: "/:path*", has: [], headers }])).not.toThrow();
+  });
+});
+
+describe("nested dynamic routes", () => {
+  const nestedApp = path.join(fixtures, "nested-app");
+
+  it("calls the parent's generateStaticParams first, then the child's once per parent (two levels)", async () => {
+    const { routes, unchecked } = await checkRoutes({ appDir: nestedApp, importModule });
+    expect(unchecked.filter((item) => item.route.includes("blog"))).toEqual([]);
+    expect(routes.filter((route) => route.route === "/[lang]/blog/[slug]").map((route) => route.url)).toEqual([
+      "/de/blog/de-first",
+      "/de/blog/de-second",
+      "/en/blog/en-first",
+      "/en/blog/en-second",
+    ]);
+  });
+
+  it("combines three levels, each child seeing every parent param", async () => {
+    const { routes, unchecked } = await checkRoutes({ appDir: nestedApp, importModule });
+    expect(unchecked.filter((item) => item.route.includes("shop"))).toEqual([]);
+    expect(routes.filter((route) => route.route === "/[lang]/shop/[cat]/[id]").map((route) => route.url)).toEqual([
+      "/de/shop/de-shoes/de-shoes-1",
+      "/de/shop/de-shoes/de-shoes-2",
+      "/en/shop/en-shoes/en-shoes-1",
+      "/en/shop/en-shoes/en-shoes-2",
+    ]);
+  });
+
+  it("reports a dynamic segment nobody supplies, instead of listing a wrong URL", async () => {
+    const { routes, unchecked } = await checkRoutes({
+      appDir: nestedApp,
+      importModule,
+      params: { "/[lang]/blog/[slug]": [{ slug: "x" }] },
+    });
+    expect(routes.some((route) => route.url === "/blog/x")).toBe(false);
+    expect(unchecked.map((item) => item.route)).toContain("/[lang]/blog/[slug]");
+  });
+});
