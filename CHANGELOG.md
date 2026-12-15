@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Installing from GitHub (`npm install github:victor-studios/next-indexing-kit`) now builds the package through a `prepare` script, so the install is no longer empty.
+- The npm package name is now `next-indexing-kit` instead of `@victor-studios/next-indexing-kit`. Nothing has been published under either name yet.
+- Release workflow that publishes to npm with trusted publishing (OIDC) and provenance. See RELEASING.md.
+
 ### Added
 
 - hreflang alternates in sitemap shards: `SitemapPage.alternates` (language code to path) writes one `<xhtml:link rel="alternate">` per language and adds the `xhtml` namespace. Shards without alternates are unchanged.

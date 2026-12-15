@@ -1,15 +1,17 @@
 {
-  "name": "@victor-studios/next-indexing-kit",
+  "name": "next-indexing-kit",
   "version": "0.1.0",
   "description": "One switch for whether a Next.js App Router site may be indexed: sharded sitemaps with real lastmod only, llms.txt, robots.txt with AI-crawler rules, and a test helper that fails the run if any page is indexable before launch.",
   "license": "MIT",
-  "author": "Victor Studios (https://vstd.io)",
+  "author": "Victor Studios (https://github.com/victor-studios)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/victor-studios/next-indexing-kit.git"
   },
-  "homepage": "https://github.com/victor-studios/next-indexing-kit#readme",
-  "bugs": "https://github.com/victor-studios/next-indexing-kit/issues",
+  "homepage": "https://victor-studios.github.io/open-source/packages/next-indexing-kit",
+  "bugs": {
+    "url": "https://github.com/victor-studios/next-indexing-kit/issues"
+  },
   "keywords": [
     "nextjs",
     "next",
@@ -25,6 +27,9 @@
   "type": "module",
   "engines": {
     "node": ">=20.12"
+  },
+  "publishConfig": {
+    "provenance": true
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -56,7 +61,7 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "peerDependencies": {
     "next": ">=14.0.0",

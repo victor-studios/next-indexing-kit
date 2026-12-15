@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { describeIndexingLock } from "@victor-studios/next-indexing-kit/vitest";
+import { describeIndexingLock } from "next-indexing-kit/vitest";
 import { GET as llmsTxt } from "../app/llms.txt/route";
 import robots from "../app/robots";
 import { GET as sitemapIndex } from "../app/sitemap.xml/route";

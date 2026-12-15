@@ -1,4 +1,4 @@
-import { createIndexing } from "@victor-studios/next-indexing-kit";
+import { createIndexing } from "next-indexing-kit";
 
 /**
  * THE switch. While it is false the whole site is hidden from search.

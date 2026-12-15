@@ -10,9 +10,9 @@ export default defineConfig({
   resolve: {
     // The example imports the package by name. In this repo that name points at the source.
     alias: [
-      { find: /^@victor-studios\/next-indexing-kit\/vitest$/, replacement: src("vitest.ts") },
-      { find: /^@victor-studios\/next-indexing-kit\/testing$/, replacement: src("testing.ts") },
-      { find: /^@victor-studios\/next-indexing-kit$/, replacement: src("index.ts") },
+      { find: /^next-indexing-kit\/vitest$/, replacement: src("vitest.ts") },
+      { find: /^next-indexing-kit\/testing$/, replacement: src("testing.ts") },
+      { find: /^next-indexing-kit$/, replacement: src("index.ts") },
     ],
   },
 });
