@@ -1,9 +1,9 @@
 # next-indexing-kit
 
 [![CI](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/victor-studios/next-indexing-kit/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/next-indexing-kit)](https://www.npmjs.com/package/next-indexing-kit)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/next-indexing-kit/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/next-indexing-kit)
-[![npm](https://img.shields.io/npm/v/next-indexing-kit)](https://www.npmjs.com/package/next-indexing-kit)
 
 **One switch for whether a Next.js App Router site may be indexed, and a test that fails if anything disagrees with it.**
 
@@ -417,6 +417,10 @@ next-sitemap facts are from its README as of December 2026. The Next.js column i
 - **No image, video or news sitemap extensions.** hreflang alternates are supported.
 - **The route check reads metadata, it does not render.** See [what it does and does not see](#what-the-route-check-does-and-does-not-see).
 - **`noindex` is not access control.** A hidden site is still public to anyone with the URL. Put a staging site behind authentication if its content is private.
+
+## Related
+
+[ai-crawlers](https://github.com/victor-studios/ai-crawlers) (verified AI crawler data for robots.txt rules); [indexnow-action](https://github.com/victor-studios/indexnow-action) (submit the sitemap to IndexNow after each deploy).
 
 ## Contributing
 
