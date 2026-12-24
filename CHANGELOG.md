@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- `indexing.nextSitemapIndex(files)` and `nextSitemapIndexXml`: a sitemap index for `sitemap.ts` files, including those with `generateSitemaps`, which Next.js does not write.
+- `sitemapPath` option of `createIndexing`: the sitemap URL that robots.txt names, for an index that is not at `/sitemap.xml`.
+- `contentSignals` option: `Content-Signal` lines in robots.txt, checked against the `ai` policy and the switch.
+- `indexing.robotsTxt()` and `robotsTxt(robots)`: robots.txt as text. Next.js before 16.3 drops `Content-Signal` lines returned from `app/robots.ts`.
+- `assertInFirstHtml` and `placeInHtml` in `next-indexing-kit/testing`: fail when a text is missing from the HTML the server sends, or only appears once a script has run.
+- Guide: [Moving from next-sitemap](https://github.com/victor-studios/next-indexing-kit/blob/main/docs/moving-from-next-sitemap.md).
+- Example app `examples/generate-sitemaps`, built and checked in CI on Next.js 14.0.0, 14, 15 and 16.
+
 ## [0.2.0] - 2026-12-16
 
 ### Changed

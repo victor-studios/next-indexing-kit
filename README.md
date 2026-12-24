@@ -54,6 +54,8 @@ Needs Node 20.12 or newer and Next.js 14 or later with the App Router. The packa
 
 A complete app with every file below is in [`examples/basic`](examples/basic). CI builds it with `next build`, starts it, and checks the real responses.
 
+Already using `sitemap.ts` with `generateSitemaps`? See [an index for `generateSitemaps`](#an-index-for-generatesitemaps). Coming from next-sitemap? Follow [Moving from next-sitemap](docs/moving-from-next-sitemap.md).
+
 ### 1. The switch
 
 ```ts
@@ -273,6 +275,32 @@ export async function GET(_request: Request, { params }: { params: Promise<{ sha
 
 Order the query by something stable (an id or a slug), or URLs will move between shards.
 
+### An index for `generateSitemaps`
+
+`generateSitemaps` splits a large sitemap into `/products/sitemap/0.xml`, `/products/sitemap/1.xml` and so on, but Next.js writes no index that lists them ([discussion](https://github.com/vercel/next.js/discussions/61025)). Keep your `sitemap.ts` files and add one route:
+
+```ts
+// app/sitemap-index.xml/route.ts
+import { generateSitemaps } from "../products/sitemap";
+
+export const dynamic = "force-static";
+
+export async function GET() {
+  return indexing.nextSitemapIndex([
+    { path: "/" }, // app/sitemap.ts, served at /sitemap.xml
+    { path: "/products", ids: await generateSitemaps() }, // app/products/sitemap.ts
+  ]);
+}
+```
+
+- Set `sitemapPath: "/sitemap-index.xml"` in `createIndexing`, so robots.txt names the index. If you have no `app/sitemap.ts`, the index can be at `/sitemap.xml` instead and you need no `sitemapPath`. With `app/sitemap.ts` it cannot: both would own that URL ([vercel/next.js#87314](https://github.com/vercel/next.js/issues/87314)).
+- For a `<lastmod>` in the index, return `lastModified` next to each `id` from `generateSitemaps`. Next.js ignores it; the index writes it when it is a real date.
+- While the site is hidden the index is empty. Wrap what each `sitemap.ts` returns in `indexing.listed([...])`, so those are empty too.
+- Ids may use letters, digits, `.`, `_`, `~` and `-`. Anything else throws, and so does an index that would list itself.
+- Include `basePath` in `path` and `sitemapPath` if your app has one.
+
+A complete app is in [`examples/generate-sitemaps`](examples/generate-sitemaps). CI builds it on every Next.js version listed under [Install](#install) and fetches each sitemap that the index names.
+
 ### robots.txt and AI crawlers
 
 `indexing.robots()` names the crawlers it welcomes, so none is left to guess from the `*` rule, and applies one of three AI policies:
@@ -298,6 +326,48 @@ Three honest caveats:
 - **This grouping is our reading of what each operator has published, and it will go out of date.** Operators add, rename and repurpose crawlers. Check a name against the operator's own documentation before you rely on it.
 - **The list is short on purpose.** For a comprehensive, maintained list of AI crawlers, use [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt) (MIT) and pass the names you want through `alsoBlock`. This package does not copy that project's data.
 - **robots.txt is a request.** Well-behaved crawlers honour it. It does not stop a crawler that ignores it; that takes a firewall or your CDN's bot controls.
+
+### Content signals
+
+The `ai` policy says which crawlers may fetch pages. [Content signals](https://contentsignals.org/) say what a crawler may do with a page it has fetched:
+
+```ts
+createIndexing({
+  indexable: true,
+  origin: "https://example.com",
+  contentSignals: { search: true, aiInput: true, aiTrain: false },
+});
+```
+
+```text
+User-Agent: *
+Allow: /
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+```
+
+| Signal | Use of the page |
+| --- | --- |
+| `search` | a search index, with links and short excerpts |
+| `aiInput` | input to a model that answers a question: grounding, retrieval, AI search answers |
+| `aiTrain` | training or fine-tuning a model |
+
+A signal you leave out states no preference. The line is repeated for every group of welcome crawlers, because a crawler reads only the group that names it.
+
+- **On Next.js before 16.3, `app/robots.ts` drops this line without a warning.** Delete `app/robots.ts` and serve the text yourself; this works on every version:
+
+  ```ts
+  // app/robots.txt/route.ts
+  export const dynamic = "force-static";
+
+  export function GET() {
+    return indexing.robotsTxt();
+  }
+  ```
+
+- **It has to agree with the rest.** `aiTrain: true` with `ai: "block-training"` throws, and so does `search: false`: to stay out of search, use `indexable: false`. While the site is hidden, only the `no` signals are sent.
+- **It is a stated preference, not a block**, and it is young: Cloudflare's scheme, submitted to the IETF as a [draft](https://datatracker.ietf.org/doc/draft-romm-aipref-contentsignals/) that is not a standard. We know of no public list of crawlers that honour it.
+- **Search Console may report "Syntax not understood"** for the line. [Cloudflare says](https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/) it has seen no effect on crawling from that.
+- If Cloudflare manages your robots.txt, it adds its own line. Set the signals in one place only.
 
 ### llms.txt
 
@@ -348,7 +418,29 @@ IndexingLockError: The site is meant to be hidden from search, but:
 
 A route that cannot be checked is a failure, not a pass.
 
-Not using vitest? `next-indexing-kit/testing` has the same checks as plain functions that throw: `assertNoIndexableRoutes`, `assertRobotsWhileHidden`, `assertSitemapEmpty`, `assertLlmsTxtEmpty`, `assertNoindexHeader`, plus `checkRoutes` and `isIndexable` if you want the raw results.
+Not using vitest? `next-indexing-kit/testing` has the same checks as plain functions that throw: `assertNoIndexableRoutes`, `assertRobotsWhileHidden`, `assertSitemapEmpty`, `assertLlmsTxtEmpty`, `assertNoindexHeader`, `assertInFirstHtml`, plus `checkRoutes` and `isIndexable` if you want the raw results.
+
+### Is the text in the first HTML?
+
+A page can be indexable and still arrive empty: the text is built in the browser, or waits in a hidden block that a script moves into place. React does the second on purpose for `<Suspense>`, and since 19.2 also for a large boundary that waits for nothing ([vercel/next.js#91806](https://github.com/vercel/next.js/issues/91806)). A reader without JavaScript sees the fallback.
+
+`assertInFirstHtml` takes the HTML your server sent and a few texts the page is about:
+
+```ts
+import { assertInFirstHtml } from "next-indexing-kit/testing";
+
+const html = await (await fetch("http://127.0.0.1:3000/guide")).text();
+assertInFirstHtml(html, ["How to choose a lamp", "Start with the size of the room."], "/guide");
+```
+
+```text
+IndexingLockError: /guide hides text from readers without JavaScript:
+  - "Start with the size of the room." is sent late, in a hidden block that a script moves into place: a Suspense boundary shows its fallback first
+```
+
+Run it against `next build` and `next start`; `next dev` sends different HTML. `placeInHtml(html, texts)` returns the place of each text (`visible`, `streamed`, `hidden`, `script` or `missing`) without throwing.
+
+It reads HTML, not CSS: text hidden by a class counts as visible. Spaces are ignored in the comparison. Next.js may send some crawlers a different response from the one your test gets, so set the `User-Agent` header in `fetch` if you want to check for a particular crawler.
 
 ### A robots.txt file instead of `app/robots.ts`
 
@@ -383,7 +475,7 @@ The `X-Robots-Tag` header is the backstop for the first two: it is applied to ev
 
 ## Without `createIndexing`
 
-Every piece is exported on its own: `buildShards`, `planShards`, `parseShardId`, `sitemapIndexXml`, `shardXml`, `sitemapPath`, `realLastmod`, `buildRobots`, `llmsTxt`, `wwwRedirectUrl`, and the crawler lists `SEARCH_CRAWLERS`, `AI_SEARCH_CRAWLERS`, `AI_USER_AGENTS`, `AI_TRAINING_CRAWLERS`. All typed. The XML and text builders do not import `next`, so they work in any framework.
+Every piece is exported on its own: `buildShards`, `planShards`, `parseShardId`, `sitemapIndexXml`, `nextSitemapIndexXml`, `shardXml`, `sitemapPath`, `realLastmod`, `buildRobots`, `robotsTxt`, `llmsTxt`, `wwwRedirectUrl`, and the crawler lists `SEARCH_CRAWLERS`, `AI_SEARCH_CRAWLERS`, `AI_USER_AGENTS`, `AI_TRAINING_CRAWLERS`. All typed. The XML and text builders do not import `next`, so they work in any framework.
 
 ## How it compares
 
@@ -391,8 +483,9 @@ Every piece is exported on its own: `buildShards`, `planShards`, `parseShardId`,
 | --- | --- | --- | --- |
 | Sitemap from your routes automatically | No, you pass the pages | Yes, from the build output | No, you return the entries |
 | Split large sitemaps | Yes, by page type | Yes (`sitemapSize`) | Yes (`generateSitemaps`) |
+| Index of the split sitemaps | Yes, also for `generateSitemaps` | Yes | No |
 | `<lastmod>` | Only real dates you supply | `autoLastmod`, on by default | What you return |
-| robots.txt | Yes, with an AI-crawler policy | Yes (`generateRobotsTxt`, custom policies) | Yes, you write the rules |
+| robots.txt | Yes, with an AI-crawler policy and content signals | Yes (`generateRobotsTxt`, custom policies) | Yes, you write the rules |
 | Site-wide indexable switch | Yes | No | No |
 | Robots meta and `X-Robots-Tag` tied to the same switch | Yes | No | No |
 | llms.txt | Yes | No | No |

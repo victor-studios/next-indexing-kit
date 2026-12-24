@@ -229,3 +229,71 @@ export function shardXml(pages: readonly SitemapPage[], origin: string, options:
   const namespaces = hasAlternates ? `xmlns="${NAMESPACE}" xmlns:xhtml="${XHTML_NAMESPACE}"` : `xmlns="${NAMESPACE}"`;
   return `${XML_HEAD}\n<urlset ${namespaces}>\n${items.join("\n")}${items.length ? "\n" : ""}</urlset>\n`;
 }
+
+/** One `sitemap.ts` (or `sitemap.js`) file of a Next.js app, for `nextSitemapIndexXml`. */
+export interface NextSitemapFile {
+  /** URL path of the folder that holds the file: `/products` for `app/products/sitemap.ts`. Default `/`. Include `basePath` if you set one. */
+  path?: string;
+  /**
+   * What the file's `generateSitemaps` returned. Leave it out for a file without `generateSitemaps`.
+   * An entry may also carry the date its newest page changed.
+   */
+  ids?: readonly { id: string | number; lastModified?: LastModified }[];
+  /** For a file without `generateSitemaps`: the date its newest page changed. */
+  lastModified?: LastModified;
+}
+
+export interface NextSitemapIndexOptions {
+  /** Where the index itself is served. A file at the same URL throws, because an index must not list itself. */
+  indexPath?: string;
+  /** The clock used to reject dates in the future. */
+  now?: Date;
+}
+
+/** Ids that need no encoding, so the URL in the index is exactly the one Next.js serves. */
+const SITEMAP_ID = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
+
+/**
+ * A sitemap index for sitemaps that Next.js builds from `sitemap.ts` files. Next.js serves
+ * `<path>/sitemap/<id>.xml` for each id of `generateSitemaps`, and `<path>/sitemap.xml` for a file
+ * without it, but it does not write an index that lists them.
+ * https://nextjs.org/docs/app/api-reference/functions/generate-sitemaps
+ */
+export function nextSitemapIndexXml(files: readonly NextSitemapFile[], origin: string, options: NextSitemapIndexOptions = {}): string {
+  const root = normalizeOrigin(origin);
+  const now = options.now ?? new Date();
+  const items = new Map<string, string | undefined>();
+  for (const file of files) {
+    const folder = (file.path ?? "/").replace(/\/+$/, "");
+    if ((folder !== "" && !folder.startsWith("/")) || folder.includes("//") || /[\s?#[\]]/.test(folder)) {
+      throw new Error(
+        `next-indexing-kit: the path of a sitemap file must be a plain URL path such as "/products" (got ${JSON.stringify(file.path)})`,
+      );
+    }
+    if (!file.ids) {
+      const path = `${folder}/sitemap.xml`;
+      if (path === options.indexPath) {
+        throw new Error(
+          `next-indexing-kit: the sitemap index cannot list itself. ${path} is both the index and a sitemap: serve the index elsewhere, such as /sitemap-index.xml, and set sitemapPath to it`,
+        );
+      }
+      items.set(path, realLastmod(file.lastModified, now));
+      continue;
+    }
+    for (const { id, lastModified } of file.ids) {
+      if (!SITEMAP_ID.test(String(id))) {
+        throw new Error(
+          `next-indexing-kit: sitemap id ${JSON.stringify(id)} may only use letters, digits, ".", "_", "~" and "-", so that its URL needs no encoding`,
+        );
+      }
+      items.set(`${folder}/sitemap/${id}.xml`, realLastmod(lastModified, now));
+    }
+  }
+  if (items.size > MAX_SHARD_SIZE) {
+    throw new Error(`next-indexing-kit: a sitemap index holds at most ${MAX_SHARD_SIZE} sitemaps (got ${items.size})`);
+  }
+  const lines = [...items].map(
+    ([path, lastmod]) => `  <sitemap><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
+  );
+  return `${XML_HEAD}\n<sitemapindex xmlns="${NAMESPACE}">\n${lines.join("\n")}${lines.length ? "\n" : ""}</sitemapindex>\n`;
+}

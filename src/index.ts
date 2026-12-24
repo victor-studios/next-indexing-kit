@@ -12,13 +12,16 @@ export {
 export { type LlmsHub, type LlmsInput, type LlmsPage, llmsTxt } from "./llms.js";
 export { normalizeOrigin } from "./origin.js";
 export { type WwwRedirectInput, wwwRedirectUrl } from "./redirect.js";
-export { type AiPolicy, buildRobots, type RobotsOptions } from "./robots.js";
+export { type AiPolicy, buildRobots, type ContentSignals, type RobotsOptions, robotsTxt } from "./robots.js";
 export {
   buildShards,
   DEFAULT_SHARD_SIZE,
   DEFAULT_SITEMAPS_PATH,
   type IndexEntry,
   MAX_SHARD_SIZE,
+  type NextSitemapFile,
+  type NextSitemapIndexOptions,
+  nextSitemapIndexXml,
   pagesForSitemap,
   parseShardId,
   planShards,

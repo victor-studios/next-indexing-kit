@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildShards,
   MAX_SHARD_SIZE,
+  nextSitemapIndexXml,
   pagesForSitemap,
   parseShardId,
   planShards,
@@ -256,5 +257,63 @@ describe("hreflang alternates", () => {
     const [shard] = buildShards([{ path: "/en/about/", alternates }], 10, now);
     expect(shard?.pages[0]?.alternates).toEqual(alternates);
     expect(pagesForSitemap([{ path: "/x" }], now)[0]).not.toHaveProperty("alternates");
+  });
+});
+
+describe("nextSitemapIndexXml", () => {
+  const locs = (xml: string) => [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1]);
+
+  it("lists the URLs Next.js serves, for files with and without generateSitemaps", () => {
+    const xml = nextSitemapIndexXml(
+      [{}, { path: "/docs/" }, { path: "/products", ids: [{ id: 0 }, { id: "sale-2.a" }] }, { path: "/", ids: [{ id: 7 }] }],
+      origin,
+      { indexPath: "/sitemap-index.xml", now },
+    );
+    expect(locs(xml)).toEqual([
+      "https://example.com/sitemap.xml",
+      "https://example.com/docs/sitemap.xml",
+      "https://example.com/products/sitemap/0.xml",
+      "https://example.com/products/sitemap/sale-2.a.xml",
+      "https://example.com/sitemap/7.xml",
+    ]);
+    expect(xml).toMatch(
+      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">\n/,
+    );
+    expect(xml).not.toContain("<lastmod>");
+  });
+
+  it("writes real dates only, and lists a repeated URL once", () => {
+    const ids = [
+      { id: 0, lastModified: "2026-03-09" },
+      { id: 1, lastModified: "2026-02-30" },
+      { id: 1, lastModified: "2026-02-30" },
+    ];
+    const xml = nextSitemapIndexXml(
+      [
+        { path: "/a", ids },
+        { path: "/b", lastModified: "2027-01-01" },
+      ],
+      origin,
+      { now },
+    );
+    expect(xml.match(/<lastmod>[^<]*<\/lastmod>/g)).toEqual(["<lastmod>2026-03-09</lastmod>"]);
+    expect(locs(xml)).toHaveLength(3);
+  });
+
+  it("escapes the path and gives a valid empty index", () => {
+    expect(nextSitemapIndexXml([{ path: "/a&b" }], origin)).toContain("https://example.com/a&amp;b/sitemap.xml");
+    expect(nextSitemapIndexXml([{ path: "/products", ids: [] }], origin)).toMatch(/<sitemapindex [^>]*>\n<\/sitemapindex>\n$/);
+  });
+
+  it("throws for an index that lists itself, a bad path, a bad id and too many sitemaps", () => {
+    expect(() => nextSitemapIndexXml([{}], origin, { indexPath: "/sitemap.xml" })).toThrow(/cannot list itself/);
+    for (const path of ["products", "//evil.example", "/a b", "/a?b", "/a#b", "/products/[slug]", "https://example.com/a"]) {
+      expect(() => nextSitemapIndexXml([{ path }], origin), path).toThrow(/plain URL path/);
+    }
+    for (const id of ["", "a b", "a/b", "é", "..", ".", "a&b"]) {
+      expect(() => nextSitemapIndexXml([{ ids: [{ id }] }], origin), id).toThrow(/sitemap id/);
+    }
+    const ids = Array.from({ length: MAX_SHARD_SIZE + 1 }, (_, id) => ({ id }));
+    expect(() => nextSitemapIndexXml([{ ids }], origin)).toThrow(/at most 50000/);
   });
 });
