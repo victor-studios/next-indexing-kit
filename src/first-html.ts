@@ -15,7 +15,9 @@ const RAW = new Set(["script", "style", "textarea", "title"]);
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const TAG = /^<(\/?)([a-zA-Z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/;
 /** The id React gives a streamed segment: `S:0`, with an optional prefix. */
-const SEGMENT = /\sid=["']?[^"'\s]*S:[0-9a-f]+["'\s]?/i;
+const SEGMENT = /\sid=["']?(?:[^"'\s]*[^A-Za-z0-9"'\s])?S:[0-9a-f]+(?=["'\s]|$)/;
+/** An unquoted value such as `href=/a/` may end in a slash that does not close the element. */
+const UNQUOTED_SLASH = /=[^\s"']*\/$/;
 const HIDDEN = /\shidden(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?(?=[\s/]|$)/i;
 
 const decode = (text: string): string =>
@@ -85,7 +87,7 @@ function readHtml(html: string): Record<"visible" | "streamed" | "hidden" | "scr
       at += body.length;
       continue;
     }
-    if (VOID.has(name) || attributes.endsWith("/")) continue;
+    if (VOID.has(name) || (attributes.endsWith("/") && !UNQUOTED_SLASH.test(attributes))) continue;
     if (skip) {
       if (skip.name === name) skip.depth += 1;
       continue;

@@ -19,6 +19,8 @@ describe("placeInHtml", () => {
     expect(place(html, "Late text")).toBe("streamed");
     expect(place(html, "After")).toBe("visible");
     expect(place('<div hidden="" id="S:1f">Late</div>', "Late")).toBe("streamed");
+    expect(place('<div hidden id="app_S:0">Late</div>', "Late")).toBe("streamed");
+    expect(place('<div hidden id="FAQS:0">Late</div>', "Late")).toBe("hidden");
   });
 
   it("reports hidden elements, and not a mention of the word in another attribute", () => {
@@ -26,6 +28,8 @@ describe("placeInHtml", () => {
     expect(place('<div title="a hidden b" data-hidden="1" aria-hidden="true">Shown</div>', "Shown")).toBe("visible");
     expect(place('<div hidden="until-found">Closed answer</div>', "Closed answer")).toBe("visible");
     expect(place("<input hidden><p>Next</p>", "Next")).toBe("visible");
+    expect(place("<div hidden data-url=/a/>Secret</div>", "Secret")).toBe("hidden");
+    expect(place('<svg><path hidden d="M0"/></svg><p>Next</p>', "Next")).toBe("visible");
   });
 
   it("does not count scripts, styles, templates, comments or the page title", () => {
