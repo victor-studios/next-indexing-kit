@@ -160,7 +160,9 @@ describe("nextSitemapIndex", () => {
     const open = createIndexing({ ...options, indexable: true }).nextSitemapIndex(files);
     expect(open.headers.get("content-type")).toBe("application/xml; charset=utf-8");
     expect((await open.text()).match(/<sitemap>/g)).toHaveLength(2);
-    const hidden = await createIndexing({ ...options, indexable: false }).nextSitemapIndex(files).text();
+    const hidden = await createIndexing({ ...options, indexable: false })
+      .nextSitemapIndex(files)
+      .text();
     expect(hidden).toContain("<sitemapindex");
     expect(hidden).not.toContain("<loc>");
   });

@@ -276,7 +276,9 @@ describe("nextSitemapIndexXml", () => {
       "https://example.com/products/sitemap/sale-2.a.xml",
       "https://example.com/sitemap/7.xml",
     ]);
-    expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">\n/);
+    expect(xml).toMatch(
+      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">\n/,
+    );
     expect(xml).not.toContain("<lastmod>");
   });
 
@@ -286,7 +288,14 @@ describe("nextSitemapIndexXml", () => {
       { id: 1, lastModified: "2026-02-30" },
       { id: 1, lastModified: "2026-02-30" },
     ];
-    const xml = nextSitemapIndexXml([{ path: "/a", ids }, { path: "/b", lastModified: "2027-01-01" }], origin, { now });
+    const xml = nextSitemapIndexXml(
+      [
+        { path: "/a", ids },
+        { path: "/b", lastModified: "2027-01-01" },
+      ],
+      origin,
+      { now },
+    );
     expect(xml.match(/<lastmod>[^<]*<\/lastmod>/g)).toEqual(["<lastmod>2026-03-09</lastmod>"]);
     expect(locs(xml)).toHaveLength(3);
   });

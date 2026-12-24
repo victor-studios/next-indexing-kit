@@ -160,7 +160,9 @@ export function robotsTxt(robots: MetadataRoute.Robots): string {
       ...values(rule.disallow).map((path) => `Disallow: ${path}`),
     ];
     if (rule.crawlDelay) lines.push(`Crawl-delay: ${rule.crawlDelay}`);
-    for (const [name, value] of Object.entries(rule.other ?? {})) lines.push(...values(value).map((item) => `${name}: ${item}`));
+    // The types of Next.js before 16.3 have no `other`.
+    const other = (rule as { other?: Record<string, string | number | (string | number)[]> }).other ?? {};
+    for (const [name, value] of Object.entries(other)) lines.push(...values(value).map((item) => `${name}: ${item}`));
     return `${lines.join("\n")}\n\n`;
   });
   const host = robots.host ? `Host: ${robots.host}\n` : "";

@@ -26,10 +26,15 @@ assert.equal(sitemaps.length, 4);
 // Every sitemap the index names must exist, and together they must hold every page once.
 const pages = [];
 for (const url of sitemaps) pages.push(...locs(await (await get(url.slice(origin.length))).text()));
-assert.deepEqual(
-  pages.map((url) => url.slice(origin.length).replace(/^$/, "/")).sort(),
-  ["/", "/guide", "/products/blue-lamp", "/products/oak-desk", "/products/pine-desk", "/products/red-lamp", "/products/wall-clock"],
-);
+assert.deepEqual(pages.map((url) => url.slice(origin.length).replace(/^$/, "/")).sort(), [
+  "/",
+  "/guide",
+  "/products/blue-lamp",
+  "/products/oak-desk",
+  "/products/pine-desk",
+  "/products/red-lamp",
+  "/products/wall-clock",
+]);
 
 assertInFirstHtml(await (await get("/")).text(), ["Example Shop", "Lamps, desks and clocks."], "/");
 const guide = await (await get("/guide")).text();
