@@ -1,6 +1,6 @@
 {
   "name": "next-indexing-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "One switch for whether a Next.js App Router site may be indexed: sharded sitemaps with real lastmod only, llms.txt, robots.txt with AI-crawler rules, and a test helper that fails the run if any page is indexable before launch.",
   "license": "MIT",
   "author": {
