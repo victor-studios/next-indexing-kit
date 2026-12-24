@@ -2,12 +2,14 @@ import type { Metadata, MetadataRoute } from "next";
 import { type LlmsInput, llmsTxt } from "./llms.js";
 import { normalizeOrigin } from "./origin.js";
 import { wwwRedirectUrl } from "./redirect.js";
-import { type AiPolicy, buildRobots } from "./robots.js";
+import { type AiPolicy, buildRobots, type ContentSignals, robotsTxt } from "./robots.js";
 import {
   buildShards,
   DEFAULT_SHARD_SIZE,
   DEFAULT_SHARD_TYPE,
   DEFAULT_SITEMAPS_PATH,
+  type NextSitemapFile,
+  nextSitemapIndexXml,
   type SitemapPage,
   shardXml,
   sitemapIndexXml,
@@ -31,6 +33,13 @@ export interface IndexingOptions {
   alsoAllow?: readonly string[];
   /** More crawler names to refuse in robots.txt. */
   alsoBlock?: readonly string[];
+  /**
+   * What crawlers may do with a page after fetching it, as `Content-Signal` lines in robots.txt:
+   * `{ search: true, aiInput: true, aiTrain: false }`. On Next.js before 16.3, serve them with `robotsTxt()`.
+   */
+  contentSignals?: ContentSignals;
+  /** Where the sitemap index is served, for the `Sitemap:` line of robots.txt. Default `/sitemap.xml`. */
+  sitemapPath?: string;
   /** URLs per sitemap shard. Default 5000. */
   shardSize?: number;
   /** Where shard files are served. Default `/sitemaps`. */
@@ -82,10 +91,17 @@ export interface Indexing {
   headers(): HeaderRule[];
   /** The value for `app/robots.ts`. */
   robots(): MetadataRoute.Robots;
+  /** Response for `app/robots.txt/route.ts`: the same rules as `robots()`, with content signals on every Next.js version. */
+  robotsTxt(): Response;
   /** The pages that may be listed anywhere: all of them once open, none while hidden. */
   listed<T>(pages: readonly T[]): T[];
   /** Response for `app/sitemap.xml/route.ts`: the sitemap index. */
   sitemapIndex(pages: readonly SitemapPage[]): Response;
+  /**
+   * The sitemap index for `sitemap.ts` files that Next.js serves itself, with or without `generateSitemaps`.
+   * Lists nothing while hidden. Wrap the entries those files return in `listed()`, so they are empty while hidden too.
+   */
+  nextSitemapIndex(files: readonly NextSitemapFile[]): Response;
   /** `generateStaticParams` for `app/sitemaps/[shard]/route.ts`. */
   sitemapParams(pages: readonly SitemapPage[]): { shard: string }[];
   /** Response for `app/sitemaps/[shard]/route.ts`. 404 for a shard that does not exist. */
@@ -113,6 +129,7 @@ export function createIndexing(options: IndexingOptions): Indexing {
   const origin = normalizeOrigin(options.origin);
   const size = options.shardSize ?? DEFAULT_SHARD_SIZE;
   const sitemapsPath = options.sitemapsPath ?? DEFAULT_SITEMAPS_PATH;
+  const sitemapPath = options.sitemapPath ?? "/sitemap.xml";
   const clock = options.now ?? (() => new Date());
   // A static export needs at least one file per dynamic route, so a site with nothing listed gets one empty shard.
   const emptyShard = `${DEFAULT_SHARD_TYPE}-1`;
@@ -133,8 +150,11 @@ export function createIndexing(options: IndexingOptions): Indexing {
     disallow: options.disallow,
     alsoAllow: options.alsoAllow,
     alsoBlock: options.alsoBlock,
+    contentSignals: options.contentSignals,
+    sitemapPath,
   };
-  buildRobots(robotsOptions);
+  // Checked as an open site too, so a bad sitemapPath does not wait for launch day to fail.
+  buildRobots({ ...robotsOptions, indexable: true });
   buildShards([], size);
 
   return {
@@ -155,8 +175,15 @@ export function createIndexing(options: IndexingOptions): Indexing {
     },
     headers: () => (indexable ? [] : [{ source: "/:path*", headers: [{ ...NOINDEX_HEADER }] }]),
     robots: () => buildRobots(robotsOptions),
+    robotsTxt: () => new Response(robotsTxt(buildRobots(robotsOptions)), { headers: TEXT }),
     listed,
     sitemapIndex: (pages) => new Response(sitemapIndexXml(shards(pages), origin, { sitemapsPath, now: clock() }), { headers: XML }),
+    nextSitemapIndex(files) {
+      // Built from every file even while hidden, so a bad path or id fails before launch.
+      const now = clock();
+      const open = nextSitemapIndexXml(files, origin, { indexPath: sitemapPath, now });
+      return new Response(indexable ? open : nextSitemapIndexXml([], origin, { now }), { headers: XML });
+    },
     sitemapParams(pages) {
       const params = shards(pages).map((shard) => ({ shard: `${shard.id}.xml` }));
       return params.length ? params : [{ shard: `${emptyShard}.xml` }];

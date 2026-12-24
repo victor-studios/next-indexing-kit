@@ -151,3 +151,23 @@ describe("createIndexing", () => {
     expect([rules.at(-1)?.userAgent].flat()).toContain("GPTBot");
   });
 });
+
+describe("nextSitemapIndex", () => {
+  const files = [{}, { path: "/products", ids: [{ id: 0 }] }];
+
+  it("lists the files once open and nothing while hidden", async () => {
+    const options = { origin: "https://example.com", sitemapPath: "/sitemap-index.xml" };
+    const open = createIndexing({ ...options, indexable: true }).nextSitemapIndex(files);
+    expect(open.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+    expect((await open.text()).match(/<sitemap>/g)).toHaveLength(2);
+    const hidden = await createIndexing({ ...options, indexable: false }).nextSitemapIndex(files).text();
+    expect(hidden).toContain("<sitemapindex");
+    expect(hidden).not.toContain("<loc>");
+  });
+
+  it("fails before launch when the index would list itself or its path is wrong", () => {
+    const hidden = createIndexing({ indexable: false, origin: "https://example.com" });
+    expect(() => hidden.nextSitemapIndex(files)).toThrow(/cannot list itself/);
+    expect(() => createIndexing({ indexable: false, origin: "https://example.com", sitemapPath: "sitemap.xml" })).toThrow(/sitemapPath/);
+  });
+});

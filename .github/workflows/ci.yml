@@ -98,3 +98,12 @@ jobs:
           ! curl -s http://127.0.0.1:4731/sitemap.xml | grep -q "<loc>"
           ! curl -s http://127.0.0.1:4731/llms.txt | grep -q "](http"
           curl -sI -H "Host: www.example.com" http://127.0.0.1:4731/blog/first-post | grep -i "location: https://example.com/blog/first-post"
+      - name: Build the generateSitemaps example
+        working-directory: examples/generate-sitemaps
+        run: npx next build
+      - name: The sitemap index, content signals and first HTML are right
+        working-directory: examples/generate-sitemaps
+        run: |
+          npx next start -p 4732 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4732/robots.txt >/dev/null && break; sleep 1; done
+          node check.mjs http://127.0.0.1:4732

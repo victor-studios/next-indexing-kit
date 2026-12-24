@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { SEARCH_CRAWLERS } from "./crawlers.js";
+import { placeInHtml, type TextPlace } from "./first-html.js";
+
+export { placeInHtml, type TextPlace } from "./first-html.js";
 
 /**
  * Checks that fail when a site that should be hidden is not. They throw plain errors, so they work
@@ -426,4 +429,27 @@ export function assertNoindexHeader(
       'next.config headers() has no X-Robots-Tag: noindex rule for every path (source "/:path*")',
     ]);
   }
+}
+
+const WHY: Record<Exclude<TextPlace, "visible">, string> = {
+  streamed: "is sent late, in a hidden block that a script moves into place: a Suspense boundary shows its fallback first",
+  hidden: "is in an element with the hidden attribute",
+  script: "is only in script data, so the page builds it in the browser",
+  missing: "is not in the response",
+};
+
+/**
+ * Fails when a text a page is about cannot be read without JavaScript. Pass the HTML a server sent, from
+ * `await (await fetch(url)).text()` against `next start`, and a few texts from the page: its heading, its first
+ * paragraph, a price. `next dev` sends different HTML, so check a production build.
+ *
+ * Some crawlers do not run JavaScript, and React holds back a large finished Suspense boundary even when nothing
+ * in it waits for data: https://github.com/vercel/next.js/issues/91806
+ */
+export function assertInFirstHtml(html: string, texts: readonly string[], label = "the page"): void {
+  if (!texts.length) throw new Error("next-indexing-kit: assertInFirstHtml needs at least one text to look for");
+  const problems = placeInHtml(html, texts).flatMap(({ text, place }) =>
+    place === "visible" ? [] : [`${JSON.stringify(text)} ${WHY[place]}`],
+  );
+  if (problems.length) throw new IndexingLockError(`${label} hides text from readers without JavaScript:`, problems);
 }
