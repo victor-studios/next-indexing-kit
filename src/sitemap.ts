@@ -76,7 +76,7 @@ export function pagesForSitemap(pages: readonly SitemapPage[], now: Date = new D
     const path = sitemapPath(page.path);
     if (!path) continue;
     // "/café", "/caf%C3%A9" and "/caf%c3%a9" are one URL.
-    const url = encodeUrl(path).replace(/%[\da-f]{2}/gi, (escape) => escape.toUpperCase());
+    const url = encodeUrl(path).replace(/%[\da-f]{2}/gi, (code) => code.toUpperCase());
     if (seen.has(url)) continue;
     seen.add(url);
     const item: SitemapPage = { path, type: checkType(page.type ?? DEFAULT_SHARD_TYPE), lastModified: realLastmod(page.lastModified, now) };
@@ -298,8 +298,7 @@ export function nextSitemapIndexXml(files: readonly NextSitemapFile[], origin: s
     throw new Error(`next-indexing-kit: a sitemap index holds at most ${MAX_SHARD_SIZE} sitemaps (got ${items.size})`);
   }
   const lines = [...items].map(
-    ([path, lastmod]) =>
-      `  <sitemap><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
+    ([path, lastmod]) => `  <sitemap><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
   );
   return `${XML_HEAD}\n<sitemapindex xmlns="${NAMESPACE}">\n${lines.join("\n")}${lines.length ? "\n" : ""}</sitemapindex>\n`;
 }
