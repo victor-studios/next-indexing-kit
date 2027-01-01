@@ -14,6 +14,38 @@ import {
 const now = new Date("2026-06-15T12:00:00Z");
 const origin = "https://example.com";
 
+describe("URL encoding", () => {
+  const loc = (path: string) => /<loc>(.*)<\/loc>/.exec(shardXml([{ path }], "https://example.com"))?.[1];
+
+  it.each([
+    ["/café", "https://example.com/caf%C3%A9"],
+    ["/caf%C3%A9", "https://example.com/caf%C3%A9"],
+    ["/عربي", "https://example.com/%D8%B9%D8%B1%D8%A8%D9%8A"],
+    ["/😀", "https://example.com/%F0%9F%98%80"],
+    ["/s?q=a b&c=ü", "https://example.com/s?q=a%20b&amp;c=%C3%BC"],
+    ["/it's-(50%-off)", "https://example.com/it&apos;s-(50%-off)"],
+    ["/broken-\ud800", "https://example.com/broken-%EF%BF%BD"],
+  ])("writes %s as %s", (path, expected) => {
+    expect(loc(path)).toBe(expected);
+  });
+
+  it("lists a URL once, however it was written", () => {
+    const pages = ["/café", "/caf%C3%A9", "/caf%c3%a9", "/cafe"].map((path) => ({ path }));
+    expect(pagesForSitemap(pages, now).map((page) => page.path)).toEqual(["/café", "/cafe"]);
+    const files = [{ path: "/käse" }, { path: "/k%C3%A4se" }];
+    expect(nextSitemapIndexXml(files, origin).match(/<loc>/g)).toHaveLength(1);
+    expect(() => nextSitemapIndexXml(files, origin, { indexPath: "/käse/sitemap.xml" })).toThrow("cannot list itself");
+  });
+
+  it("encodes language versions and the folder of a sitemap file", () => {
+    const xml = shardXml([{ path: "/en/a", alternates: { en: "/en/a", de: "/de/über" } }], "https://example.com");
+    expect(xml).toContain('hreflang="de" href="https://example.com/de/%C3%BCber"');
+    expect(nextSitemapIndexXml([{ path: "/käse" }], "https://example.com")).toContain(
+      "<loc>https://example.com/k%C3%A4se/sitemap.xml</loc>",
+    );
+  });
+});
+
 describe("sitemapPath", () => {
   it("keeps normal paths and trims a trailing slash, except on the root", () => {
     expect(sitemapPath("/")).toBe("/");
@@ -178,7 +210,7 @@ describe("XML", () => {
       "  <url><loc>https://example.com/blog/a</loc><lastmod>2026-03-09</lastmod></url>",
       "  <url><loc>https://example.com/blog/b</loc></url>",
       "  <url><loc>https://example.com/blog/c</loc></url>",
-      "  <url><loc>https://example.com/search?q=a&amp;b=&lt;c&gt;&apos;&quot;</loc></url>",
+      "  <url><loc>https://example.com/search?q=a&amp;b=%3Cc%3E&apos;%22</loc></url>",
       "</urlset>",
       "",
     ]);

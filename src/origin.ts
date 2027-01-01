@@ -18,5 +18,13 @@ export function normalizeOrigin(origin: string): string {
   return url.origin;
 }
 
+/**
+ * A URL as the sitemap protocol wants it: characters a URL cannot hold are percent-encoded, so
+ * `/café` is `/caf%C3%A9`. Escapes that are already there stay as they are.
+ * https://www.sitemaps.org/protocol.html#escaping
+ */
+export const encodeUrl = (url: string): string =>
+  url.replace(/\p{Surrogate}/gu, "\uFFFD").replace(/[^\x21-\x7E]+|["<>\\^`{|}]/g, encodeURIComponent);
+
 export const escapeXml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
