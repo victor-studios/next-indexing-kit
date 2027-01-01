@@ -32,7 +32,9 @@ describe("URL encoding", () => {
   it("encodes language versions and the folder of a sitemap file", () => {
     const xml = shardXml([{ path: "/en/a", alternates: { en: "/en/a", de: "/de/über" } }], "https://example.com");
     expect(xml).toContain('hreflang="de" href="https://example.com/de/%C3%BCber"');
-    expect(nextSitemapIndexXml([{ path: "/käse" }], "https://example.com")).toContain("<loc>https://example.com/k%C3%A4se/sitemap.xml</loc>");
+    expect(nextSitemapIndexXml([{ path: "/käse" }], "https://example.com")).toContain(
+      "<loc>https://example.com/k%C3%A4se/sitemap.xml</loc>",
+    );
   });
 });
 

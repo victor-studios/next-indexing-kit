@@ -224,7 +224,9 @@ export function shardXml(pages: readonly SitemapPage[], origin: string, options:
     const lastmod = realLastmod(page.lastModified, now);
     const links = alternateLinks(page, root);
     if (links.length) hasAlternates = true;
-    return [`  <url><loc>${escapeXml(encodeUrl(`${root}${path}`))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}${links.join("")}</url>`];
+    return [
+      `  <url><loc>${escapeXml(encodeUrl(`${root}${path}`))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}${links.join("")}</url>`,
+    ];
   });
   const namespaces = hasAlternates ? `xmlns="${NAMESPACE}" xmlns:xhtml="${XHTML_NAMESPACE}"` : `xmlns="${NAMESPACE}"`;
   return `${XML_HEAD}\n<urlset ${namespaces}>\n${items.join("\n")}${items.length ? "\n" : ""}</urlset>\n`;
@@ -293,7 +295,8 @@ export function nextSitemapIndexXml(files: readonly NextSitemapFile[], origin: s
     throw new Error(`next-indexing-kit: a sitemap index holds at most ${MAX_SHARD_SIZE} sitemaps (got ${items.size})`);
   }
   const lines = [...items].map(
-    ([path, lastmod]) => `  <sitemap><loc>${escapeXml(encodeUrl(`${root}${path}`))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
+    ([path, lastmod]) =>
+      `  <sitemap><loc>${escapeXml(encodeUrl(`${root}${path}`))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
   );
   return `${XML_HEAD}\n<sitemapindex xmlns="${NAMESPACE}">\n${lines.join("\n")}${lines.length ? "\n" : ""}</sitemapindex>\n`;
 }
