@@ -2,6 +2,12 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Sitemaps: a path with letters outside ASCII, such as `/café` or `/عربي`, was written as it is. The sitemap protocol asks for percent-encoded URLs, so it is now `/caf%C3%A9`. Paths that are already encoded do not change.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
