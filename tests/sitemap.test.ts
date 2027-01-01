@@ -29,6 +29,14 @@ describe("URL encoding", () => {
     expect(loc(path)).toBe(expected);
   });
 
+  it("lists a URL once, however it was written", () => {
+    const pages = ["/café", "/caf%C3%A9", "/caf%c3%a9", "/cafe"].map((path) => ({ path }));
+    expect(pagesForSitemap(pages, now).map((page) => page.path)).toEqual(["/café", "/cafe"]);
+    const files = [{ path: "/käse" }, { path: "/k%C3%A4se" }];
+    expect(nextSitemapIndexXml(files, origin).match(/<loc>/g)).toHaveLength(1);
+    expect(() => nextSitemapIndexXml(files, origin, { indexPath: "/käse/sitemap.xml" })).toThrow("cannot list itself");
+  });
+
   it("encodes language versions and the folder of a sitemap file", () => {
     const xml = shardXml([{ path: "/en/a", alternates: { en: "/en/a", de: "/de/über" } }], "https://example.com");
     expect(xml).toContain('hreflang="de" href="https://example.com/de/%C3%BCber"');

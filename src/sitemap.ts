@@ -74,8 +74,11 @@ export function pagesForSitemap(pages: readonly SitemapPage[], now: Date = new D
   const kept: SitemapPage[] = [];
   for (const page of pages) {
     const path = sitemapPath(page.path);
-    if (!path || seen.has(path)) continue;
-    seen.add(path);
+    if (!path) continue;
+    // "/café", "/caf%C3%A9" and "/caf%c3%a9" are one URL.
+    const url = encodeUrl(path).replace(/%[\da-f]{2}/gi, (escape) => escape.toUpperCase());
+    if (seen.has(url)) continue;
+    seen.add(url);
     const item: SitemapPage = { path, type: checkType(page.type ?? DEFAULT_SHARD_TYPE), lastModified: realLastmod(page.lastModified, now) };
     if (page.alternates) item.alternates = page.alternates;
     kept.push(item);
@@ -266,15 +269,15 @@ export function nextSitemapIndexXml(files: readonly NextSitemapFile[], origin: s
   const now = options.now ?? new Date();
   const items = new Map<string, string | undefined>();
   for (const file of files) {
-    const folder = (file.path ?? "/").replace(/\/+$/, "");
-    if ((folder !== "" && !folder.startsWith("/")) || folder.includes("//") || /[\s?#[\]]/.test(folder)) {
+    const folder = encodeUrl((file.path ?? "/").replace(/\/+$/, ""));
+    if ((folder !== "" && !folder.startsWith("/")) || folder.includes("//") || /[\s?#[\]]/.test(file.path ?? "")) {
       throw new Error(
         `next-indexing-kit: the path of a sitemap file must be a plain URL path such as "/products" (got ${JSON.stringify(file.path)})`,
       );
     }
     if (!file.ids) {
       const path = `${folder}/sitemap.xml`;
-      if (path === options.indexPath) {
+      if (path === encodeUrl(options.indexPath ?? "")) {
         throw new Error(
           `next-indexing-kit: the sitemap index cannot list itself. ${path} is both the index and a sitemap: serve the index elsewhere, such as /sitemap-index.xml, and set sitemapPath to it`,
         );
@@ -296,7 +299,7 @@ export function nextSitemapIndexXml(files: readonly NextSitemapFile[], origin: s
   }
   const lines = [...items].map(
     ([path, lastmod]) =>
-      `  <sitemap><loc>${escapeXml(encodeUrl(`${root}${path}`))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
+      `  <sitemap><loc>${escapeXml(`${root}${path}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</sitemap>`,
   );
   return `${XML_HEAD}\n<sitemapindex xmlns="${NAMESPACE}">\n${lines.join("\n")}${lines.length ? "\n" : ""}</sitemapindex>\n`;
 }
